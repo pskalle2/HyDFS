@@ -1,0 +1,8 @@
+# Ignore build artifacts
+bin/
+
+# Ignore OS files
+.DS_Store
+
+# Ignore log files
+*.log

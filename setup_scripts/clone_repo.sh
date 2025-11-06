@@ -30,12 +30,16 @@ do
   
   # This command will be executed on the remote VM
   # It checks if the repo directory exists.
-  # If YES: It enters the directory and pulls the latest changes.
+  # If YES: It enters the directory, runs the quick fix, and pulls.
   # If NO: It clones the repository.
   REMOTE_COMMAND="
   if [ -d '$REPO_DIR' ]; then
     echo 'Repo directory $REPO_DIR found. Pulling changes...';
-    cd $REPO_DIR && GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=no' git pull;
+    cd $REPO_DIR;
+    echo 'Applying quick fix: removing bin/ and resetting HEAD...';
+    rm -rf bin;
+    git reset --hard HEAD;
+    GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=no' git pull;
   else
     echo 'Repo directory $REPO_DIR not found. Cloning...';
     GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=no' git clone $REPO_URL;
