@@ -1,35 +1,42 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"log"
 	"net"
 	"net/rpc"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
 const (
 	CONNECTION_TIMEOUT = 1 * time.Second
 	CALL_TIMEOUT       = 1 * time.Second
+	SERVER_RPC_PORT    = 12345 // This is hardcoded in the server/main.go
+	SERVER_BINARY_PATH = "./bin/server" // Matches the build script
 )
 
-// arguments for cli tool
+// arguments for cli tool (unchanged)
 type Args struct {
 	Command string
 	Rate    float64
 }
 
+// RPC call function (unchanged from last time)
 func CallWithTimeout(
-	hostname string,
 	port int,
 	args Args,
 	result *string) {
 
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", hostname, port), CONNECTION_TIMEOUT)
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("localhost:%d", port), CONNECTION_TIMEOUT)
 	if err != nil {
-		log.Printf("Failed to dial server %s:%d: %s\n", hostname, port, err.Error())
+		log.Printf("Failed to dial server localhost:%d: %s\n", port, err.Error())
+		*result = "Error: Server process may not be running. Try 'start'."
 		return
 	}
 	defer conn.Close()
@@ -43,64 +50,129 @@ func CallWithTimeout(
 	select {
 	case err := <-callChan:
 		if err != nil {
-			log.Printf("RPC call to server %s:%d failed: %s\n", hostname, port, err.Error())
+			log.Printf("RPC call to server localhost:%d failed: %s\n", port, err.Error())
+			*result = "Error: RPC call failed."
 		}
 	case <-time.After(CALL_TIMEOUT):
-		log.Printf("RPC call to server %s:%d timed out\n", hostname, port)
+		log.Printf("RPC call to server localhost:%d timed out\n", port)
+		*result = "Error: RPC call timed out."
 	}
 }
 
-func main() {
-	if len(os.Args) < 3 {
-		log.Println("Usage: ./client <Query> <Hostname> -p <Port>")
-		log.Println("Example: ./client list_mem fa25-cs425-7801.cs.illinois.edu")
-		log.Println("Available commands: list_mem, list_self, join, leave, display_suspects, display_protocol, switch(protocol, suspicion)")
-	}
+// handleStart executes a background shell command to start the server
+func handleStart(commandFields []string) {
+	// 1. Kill any existing server process first to ensure a clean start
+	exec.Command("pkill", "server").Run()
+	time.Sleep(200 * time.Millisecond) // Give pkill a moment
 
-	port := 12345
-	hostname := "fa25-cs425-7801.cs.illinois.edu"
+	// 2. Get server args (e.g., -p 8788)
+	serverArgs := commandFields[1:]
 
-	var otherArgs []string
-	for i := 1; i < len(os.Args); i++ {
-		switch os.Args[i] {
-		case "-p":
-			if (i + 1) >= len(os.Args) {
-				log.Fatal("Error: -p port requires a port number.")
-			}
-			num, err := strconv.Atoi(os.Args[i+1])
-			port = num
-			if err != nil {
-				log.Fatal("Invalid port number!")
-			}
-			i++
-		default:
-			otherArgs = append(otherArgs, os.Args[i])
-		}
+	// 3. Get log path (matches your build script's ~/server.log)
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		log.Printf("Error getting home dir: %v. Defaulting log to ./server.log", err)
+		homeDir = "." // Fallback
 	}
+	// Note: your script uses rm -f ~/server.log, so we'll just overwrite
+	logPath := filepath.Join(homeDir, "server.log")
 
-	if len(otherArgs) < 2 {
-		log.Fatal("Please specify query and hostname")
-	}
-	args := Args{
-		Command: "status",
-		Rate:    1.0,
-	}
-	if otherArgs[0] == "set_drop_rate" && len(otherArgs) >= 3 {
-		args.Command = otherArgs[0]
-		rate, err := strconv.ParseFloat(otherArgs[1], 64) // "set_drop_rate 0.5"
-		if err != nil {
-			log.Fatal("Invalid drop rate")
-		}
-		args.Rate = rate
-		hostname = otherArgs[2] // "localhost"
+	// 4. Form the full nohup command to run in the background
+	// e.g., "nohup ./bin/server -p 8788 > ~/server.log 2>&1 &"
+	cmdStr := fmt.Sprintf("nohup %s %s > %s 2>&1 &",
+		SERVER_BINARY_PATH,
+		strings.Join(serverArgs, " "),
+		logPath)
+
+	// 5. Execute via a shell
+	cmd := exec.Command("bash", "-c", cmdStr)
+	err = cmd.Start() // Use Start(), not Run(), to detach
+	if err != nil {
+		log.Printf("Failed to start server: %v", err)
 	} else {
-		args.Command = otherArgs[0]
-		hostname = otherArgs[1]
+		log.Printf("Server start command issued. Logs should be at %s", logPath)
 	}
+}
+
+// handleFail executes pkill to kill the server process
+func handleFail() {
+	cmd := exec.Command("pkill", "server")
+	err := cmd.Run()
+	if err != nil {
+		// pkill returns an error if no process is found, which is fine
+		log.Println("Sent kill command. (If server wasn't running, this is normal).")
+	} else {
+		log.Println("Sent kill command to 'server' process.")
+	}
+}
+
+// handleRPC forwards the command to the running server
+func handleRPC(line string, commandFields []string) {
+	// --- Begin parsing logic (adapted from original client main) ---
+	args := Args{}
+	command := commandFields[0]
+
+	if command == "set_drop_rate" && len(commandFields) >= 2 {
+		rate, err := strconv.ParseFloat(commandFields[1], 64)
+		if err != nil {
+			log.Println("Invalid drop rate. Usage: set_drop_rate 0.5")
+			return
+		}
+		args.Command = command
+		args.Rate = rate
+	} else {
+		// Send the entire line as the command for the server to parse
+		// This handles "list_mem", "status", "switch(gossip,suspect)", etc.
+		args.Command = line
+		args.Rate = 0.0 // Default, not used by other commands
+	}
+	// --- End parsing logic ---
 
 	result := new(string)
-	CallWithTimeout(hostname, port, args, result)
+	CallWithTimeout(SERVER_RPC_PORT, args, result)
+	fmt.Println(*result) // Print the server's response
+}
 
-	log.Printf("\n%s", *result)
+func main() {
+	log.SetFlags(log.LstdFlags | log.Lshortfile)
 
+	fmt.Println("Interactive Client Terminal")
+	fmt.Println("---------------------------")
+	fmt.Println("Available local commands: start, fail, exit/quit")
+	fmt.Println("All other commands are sent to the server (e.g., list_mem, status, leave, etc.)")
+	
+	// Start the Read-Eval-Print Loop (REPL)
+	scanner := bufio.NewScanner(os.Stdin)
+	fmt.Print("\n> ")
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			fmt.Print("> ")
+			continue
+		}
+
+		commandFields := strings.Fields(line)
+		command := commandFields[0]
+
+		switch command {
+		case "start":
+			handleStart(commandFields)
+		case "fail":
+			handleFail()
+		case "exit", "quit":
+			fmt.Println("Exiting client...")
+			// We don't kill the server on exit, it's independent
+			os.Exit(0)
+		default:
+			// Treat all other commands as RPC calls
+			handleRPC(line, commandFields)
+		}
+
+		fmt.Print("> ")
+	}
+
+	if err := scanner.Err(); err != nil {
+		log.Fatalf("Error reading from stdin: %v", err)
+	}
 }

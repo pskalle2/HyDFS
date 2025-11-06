@@ -1,11 +1,19 @@
 ---
 # This file contains the repeatable deployment steps.
 
+- name: "Ensure the working/log directory exists"
+  file:
+    path: /g78-mp3
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: '0755'
+
 - name: "Copy the server binary to the remote node"
   copy:
     src: "{{ binary_path }}"
     dest: "/usr/local/bin/{{ service_name }}"
-    owner: "{{ ansible_user }}". 
+    owner: "{{ ansible_user }}" 
     group: "{{ ansible_user }}"
     mode: '0755'
 
