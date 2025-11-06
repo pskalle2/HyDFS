@@ -54,7 +54,7 @@ sleep 5
 # --- Start all other VMs ---
 for HOSTNAME in "${HOSTS_OTHERS[@]}"; do
   echo "--- Connecting to: $HOSTNAME ---"
-  ssh -t "$USERNAME@$HOSTNAME" "$REMOTE_CMD" &
+  ssh "$USERNAME@$HOSTNAME" "$REMOTE_CMD" &
 done
 
 echo "--- All server processes are being started. Waiting for jobs to finish... ---"
