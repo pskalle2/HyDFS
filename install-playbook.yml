@@ -9,7 +9,6 @@
   vars:
     service_name: "MP2_server"
     binary_path: "./bin/server"
-    remote_user: "{{ lookup('env', 'USER') }}"
   
   tasks:
     - name: "Run deployment tasks on the introducer node"
@@ -21,7 +20,6 @@
   vars:
     service_name: "MP2_server"
     binary_path: "./bin/server"
-    remote_user: "{{ lookup('env', 'USER') }}"
   
   tasks:
     - name: "Wait for 5 seconds before deploying to other nodes"

@@ -18,7 +18,7 @@ const (
 // arguments for cli tool
 type Args struct {
 	Command string
-	Rate float64 
+	Rate    float64
 }
 
 func CallWithTimeout(
@@ -53,12 +53,12 @@ func CallWithTimeout(
 func main() {
 	if len(os.Args) < 3 {
 		log.Println("Usage: ./client <Query> <Hostname> -p <Port>")
-		log.Println("Example: ./client list_mem fa25-cs425-b601.cs.illinois.edu")
+		log.Println("Example: ./client list_mem fa25-cs425-7801.cs.illinois.edu")
 		log.Println("Available commands: list_mem, list_self, join, leave, display_suspects, display_protocol, switch(protocol, suspicion)")
 	}
 
 	port := 12345
-	hostname := "fa25-cs425-b601.cs.illinois.edu"
+	hostname := "fa25-cs425-7801.cs.illinois.edu"
 
 	var otherArgs []string
 	for i := 1; i < len(os.Args); i++ {
@@ -83,16 +83,16 @@ func main() {
 	}
 	args := Args{
 		Command: "status",
-		Rate: 1.0,
+		Rate:    1.0,
 	}
 	if otherArgs[0] == "set_drop_rate" && len(otherArgs) >= 3 {
 		args.Command = otherArgs[0]
-		rate, err := strconv.ParseFloat(otherArgs[1], 64)  // "set_drop_rate 0.5"
+		rate, err := strconv.ParseFloat(otherArgs[1], 64) // "set_drop_rate 0.5"
 		if err != nil {
-			log.Fatal("Invalid drop rate");
+			log.Fatal("Invalid drop rate")
 		}
 		args.Rate = rate
-		hostname = otherArgs[2]  // "localhost"
+		hostname = otherArgs[2] // "localhost"
 	} else {
 		args.Command = otherArgs[0]
 		hostname = otherArgs[1]
