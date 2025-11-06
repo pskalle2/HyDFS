@@ -7,7 +7,7 @@
 # --- Configuration ---
 REPO_URL="git@gitlab.engr.illinois.edu:vmadhan2/g78-mp3.git"
 REPO_DIR="g78-mp3" # The name of the directory git will create
-USERNAME="vmadhan2"
+USERNAME=$1
 # --- End Configuration ---
 
 # Ensure the ssh-agent has the key loaded

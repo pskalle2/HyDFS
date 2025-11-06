@@ -4,7 +4,7 @@
 # It assumes you have already cloned the 'g78-mp3' repo in your home dir.
 #
 
-USERNAME="vmadhan2"
+USERNAME=$1
 
 # Stagger the start: Introducer first, then the rest.
 HOSTS_INTRO="fa25-cs425-7801.cs.illinois.edu"

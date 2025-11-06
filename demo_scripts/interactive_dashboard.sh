@@ -5,7 +5,7 @@
 #
 
 SESSION_NAME="interactive_dashboard"
-USERNAME="vmadhan2"
+USERNAME=$1
 
 # --- Kill any existing session with the same name ---
 tmux kill-session -t $SESSION_NAME 2>/dev/null

@@ -1,4 +1,4 @@
-USERNAME="vmadhan2"
+USERNAME=$1
 
 # Check if a public key already exists
 if [ ! -f ~/.ssh/id_rsa.pub ]; then
