@@ -2,9 +2,9 @@ package utils
 
 import (
 	"bytes"
-	"cs425/mp2/internal/member"
 	"encoding/gob"
 	"fmt"
+	"g78-mp3/internal/member"
 	"net"
 	"os"
 )

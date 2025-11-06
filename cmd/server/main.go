@@ -1,12 +1,12 @@
 package main
 
 import (
-	"cs425/mp2/internal/flow"
-	"cs425/mp2/internal/gossip"
-	"cs425/mp2/internal/member"
-	"cs425/mp2/internal/swim"
-	"cs425/mp2/internal/utils"
 	"fmt"
+	"g78-mp3/internal/flow"
+	"g78-mp3/internal/gossip"
+	"g78-mp3/internal/member"
+	"g78-mp3/internal/swim"
+	"g78-mp3/internal/utils"
 	"log"
 	"math/rand"
 	"net"
@@ -240,14 +240,12 @@ func (s *Server) handleSwitchCommand(command string) string {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-
-
 	switch protocol {
 	case "gossip":
 		s.state = Gossip
 		switch suspicion {
 		case "suspect":
-			s.suspicionMode = true	
+			s.suspicionMode = true
 			s.sendSwitchMessage(utils.UseGossipSus, "")
 		case "nosuspect":
 			s.suspicionMode = false
@@ -259,7 +257,7 @@ func (s *Server) handleSwitchCommand(command string) string {
 		s.state = Swim
 		switch suspicion {
 		case "suspect":
-			s.suspicionMode = true	
+			s.suspicionMode = true
 			s.sendSwitchMessage(utils.UseSwimSus, "")
 		case "nosuspect":
 			s.suspicionMode = false
@@ -345,7 +343,7 @@ func (s *Server) handleSwitchMessage(message utils.Message) {
 	if s.state != newState {
 		log.Printf("Received switch message to %s from %s", s.getStateString(newState), message.SenderInfo.String())
 		s.state = newState
-		
+
 		// Forward the switch message to other members (gossip-style propagation)
 		s.sendSwitchMessage(message.Type, message.SenderInfo.Hostname)
 	} else {

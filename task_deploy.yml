@@ -5,8 +5,8 @@
   copy:
     src: "{{ binary_path }}"
     dest: "/usr/local/bin/{{ service_name }}"
-    owner: "{{ ansible_user }}"  
-    group: "{{ ansible_user }}" 
+    owner: "{{ ansible_user }}". 
+    group: "{{ ansible_user }}"
     mode: '0755'
 
 - name: "Create the systemd service file from a template"

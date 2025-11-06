@@ -1,8 +1,8 @@
 package swim
 
 import (
-	"cs425/mp2/internal/member"
-	"cs425/mp2/internal/utils"
+	"g78-mp3/internal/member"
+	"g78-mp3/internal/utils"
 	"log"
 	"os"
 	"sync"
@@ -211,8 +211,8 @@ func (s *Swim) SwimStep(
 		targetId := member.HashInfo(targetInfo)
 		targetInfo.Timestamp = currentTime
 		s.lock.Lock()
-    	s.waitAcksDirect[targetId] = targetInfo
-    	s.lock.Unlock()
+		s.waitAcksDirect[targetId] = targetInfo
+		s.lock.Unlock()
 	}
 	return totalBytes
 }

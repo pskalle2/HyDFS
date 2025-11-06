@@ -1,8 +1,8 @@
 package gossip
 
 import (
-	"cs425/mp2/internal/member"
-	"cs425/mp2/internal/utils"
+	"g78-mp3/internal/member"
+	"g78-mp3/internal/utils"
 	"log"
 	"os"
 	"time"
