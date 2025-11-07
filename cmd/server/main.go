@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"g78-mp3/internal/flow"
 	"g78-mp3/internal/gossip"
+	"g78-mp3/internal/hydfs"
 	"g78-mp3/internal/member"
+	"g78-mp3/internal/ring"
 	"g78-mp3/internal/swim"
 	"g78-mp3/internal/utils"
 	"log"
@@ -13,6 +15,7 @@ import (
 	"net/rpc"
 	"os"
 	"os/signal"
+	// "strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -49,6 +52,10 @@ type Server struct {
 	lock          sync.RWMutex       // mutex for server's property
 	InFlow        flow.FlowCounter   // input network counter
 	OutFlow       flow.FlowCounter   // output network counter
+	// HyDFS components
+	ring        *ring.Ring
+	storage     *hydfs.StorageManager
+	coordinator *hydfs.Coordinator
 }
 
 // arguments for cli tool
@@ -97,7 +104,16 @@ func (s *Server) CLI(args Args, reply *string) error {
 	// for CLI tool
 	// log.Printf("received cli command: %s", args.Command)
 
-	switch args.Command {
+	// Parse command fields
+	cmdFields := strings.Fields(args.Command)
+	if len(cmdFields) == 0 {
+		*reply = "Empty command"
+		return nil
+	}
+
+	command := cmdFields[0]
+
+	switch command {
 	case "status":
 		s.lock.RLock()
 		state := s.state
@@ -108,6 +124,8 @@ func (s *Server) CLI(args Args, reply *string) error {
 		*reply = *reply + s.membership.Table()
 	case "list_mem":
 		*reply = "\n" + s.membership.Table()
+	case "list_mem_ids":
+		*reply = s.ring.PrintRing()
 	case "list_self":
 		*reply = fmt.Sprintf("Self ID: %d, Hostname: %s, Port: %d", s.Id, s.Info.Hostname, s.Info.Port)
 	case "join":
@@ -136,12 +154,94 @@ func (s *Server) CLI(args Args, reply *string) error {
 		*reply = fmt.Sprintf("<%s, %s>", protocol, suspicion)
 	case "set_drop_rate":
 		*reply = s.handleDropRateCommand(args)
+	// HyDFS commands
+	case "create":
+		if len(cmdFields) < 3 {
+			*reply = "Usage: create <localfilename> <HyDFSfilename>"
+			return nil
+		}
+		err := s.coordinator.Create(cmdFields[1], cmdFields[2], s.Id)
+		if err != nil {
+			*reply = fmt.Sprintf("Create failed: %v", err)
+		} else {
+			*reply = "Create completed successfully"
+		}
+	case "get":
+		if len(cmdFields) < 3 {
+			*reply = "Usage: get <HyDFSfilename> <localfilename>"
+			return nil
+		}
+		err := s.coordinator.Get(cmdFields[1], cmdFields[2], s.Id)
+		if err != nil {
+			*reply = fmt.Sprintf("Get failed: %v", err)
+		} else {
+			*reply = "Get completed successfully"
+		}
+	case "append":
+		if len(cmdFields) < 3 {
+			*reply = "Usage: append <localfilename> <HyDFSfilename>"
+			return nil
+		}
+		err := s.coordinator.Append(cmdFields[1], cmdFields[2], s.Id)
+		if err != nil {
+			*reply = fmt.Sprintf("Append failed: %v", err)
+		} else {
+			*reply = "Append completed successfully"
+		}
+	case "merge":
+		if len(cmdFields) < 2 {
+			*reply = "Usage: merge <HyDFSfilename>"
+			return nil
+		}
+		err := s.coordinator.Merge(cmdFields[1])
+		if err != nil {
+			*reply = fmt.Sprintf("Merge failed: %v", err)
+		} else {
+			*reply = "Merge completed successfully"
+		}
+	case "ls":
+		if len(cmdFields) < 2 {
+			*reply = "Usage: ls <HyDFSfilename>"
+			return nil
+		}
+		err := s.coordinator.Ls(cmdFields[1])
+		if err != nil {
+			*reply = fmt.Sprintf("Ls failed: %v", err)
+		} else {
+			*reply = "Ls completed"
+		}
+	case "liststore":
+		err := s.coordinator.ListStore()
+		if err != nil {
+			*reply = fmt.Sprintf("ListStore failed: %v", err)
+		} else {
+			*reply = "ListStore completed"
+		}
+	case "getfromreplica":
+		if len(cmdFields) < 4 {
+			*reply = "Usage: getfromreplica <VMaddress> <HyDFSfilename> <localfilename>"
+			return nil
+		}
+		err := s.coordinator.GetFromReplica(cmdFields[1], cmdFields[2], cmdFields[3])
+		if err != nil {
+			*reply = fmt.Sprintf("GetFromReplica failed: %v", err)
+		} else {
+			*reply = "GetFromReplica completed successfully"
+		}
+	case "multiappend":
+		// Format: multiappend <HyDFSfilename> <VM1> <VM2> ... <localfile1> <localfile2> ...
+		// This is simplified - for real demo, you'd parse more carefully
+		if len(cmdFields) < 4 {
+			*reply = "Usage: multiappend <HyDFSfilename> <VM1,VM2,...> <localfile1,localfile2,...>"
+			return nil
+		}
+		*reply = "MultiAppend: Use individual append commands from each VM for demo"
 	default:
 		// Check for switch command with parameters
 		if len(args.Command) > 6 && args.Command[:6] == "switch" {
 			*reply = s.handleSwitchCommand(args.Command)
 		} else {
-			*reply = "Unknown command. Available commands: gossip, swim, status, list, self, rejoin, leave, display_suspects, display_protocol, switch(protocol,suspicion), set_drop_rate"
+			*reply = "Unknown command. Available commands: list_mem, list_mem_ids, status, leave, create, get, append, merge, ls, liststore, getfromreplica"
 		}
 	}
 	return nil
@@ -624,6 +724,20 @@ func main() {
 	myGossip := gossip.NewGossip(&membership)
 	// create swim instance
 	mySwim := swim.NewSwim(&membership)
+
+	// create HyDFS components
+	myRing := ring.NewRing(&membership)
+	hydfsPath := fmt.Sprintf("/tmp/hydfs_%d", serverPort)
+
+	// Check if this is a rejoin - if so, clean up old files
+	if hydfs.IsRejoin(hydfsPath) {
+		log.Printf("Detected rejoin - cleaning up old HyDFS files")
+		os.RemoveAll(hydfsPath)
+	}
+
+	myStorage := hydfs.NewStorageManager(hydfsPath)
+	myCoordinator := hydfs.NewCoordinator(myRing, myStorage, &membership, myInfo)
+
 	// create server instance
 	myServer := Server{
 		Tround:        Tround,
@@ -641,10 +755,18 @@ func main() {
 		state:         Init,
 		suspicionMode: true, // suspicion enabled by default
 		dropRate:      0.0,  // no message dropping by default
+		ring:          myRing,
+		storage:       myStorage,
+		coordinator:   myCoordinator,
 	}
 
 	// register rpc server for CLI function
 	rpc.Register(&myServer)
+
+	// register HyDFS RPC service
+	hydfsService := hydfs.NewHyDFSService(myStorage)
+	rpc.Register(hydfsService)
+
 	tcpListener, err := net.Listen("tcp", fmt.Sprintf(":%d", cliPort))
 	if err != nil {
 		log.Fatalf("TCP Listen failed: %s", err.Error())

@@ -139,8 +139,9 @@ func main() {
 	fmt.Println("Interactive Client Terminal")
 	fmt.Println("---------------------------")
 	fmt.Println("Available local commands: start, fail, exit/quit")
-	fmt.Println("All other commands are sent to the server (e.g., list_mem, status, leave, etc.)")
-	
+	fmt.Println("Server commands: list_mem, status, leave, etc.")
+	fmt.Println("HyDFS commands: create, get, append, merge, ls, liststore, getfromreplica, list_mem_ids")
+
 	// Start the Read-Eval-Print Loop (REPL)
 	scanner := bufio.NewScanner(os.Stdin)
 	fmt.Print("\n> ")
