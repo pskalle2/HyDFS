@@ -72,7 +72,7 @@ for i in {1..10}; do
     VM_NUM=$((7800 + i))
     HOSTNAME="fa25-cs425-$VM_NUM.cs.illinois.edu"
 
-    FILE_COUNT=$(ssh $USERNAME@$HOSTNAME "ls ~/kaggle_data/business_* 2>/dev/null | wc -l")
+    FILE_COUNT=$(ssh $USERNAME@$HOSTNAME "ls ~/g78-mp3/kaggle_data_/business_* 2>/dev/null | wc -l")
 
     if [ "$FILE_COUNT" -ge 20 ]; then
         echo "  ✓ VM$i - Dataset present ($FILE_COUNT files)"
