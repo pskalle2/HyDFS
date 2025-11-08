@@ -341,20 +341,25 @@ func (c *Coordinator) Merge(hydfsFilename string) error {
 }
 
 // Ls lists the replicas storing a file
-func (c *Coordinator) Ls(hydfsFilename string) error {
+func (c *Coordinator) Ls(hydfsFilename string) string {
 	fileID := ring.HashFilename(hydfsFilename)
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 
-	fmt.Printf("File: %s\n", hydfsFilename)
-	fmt.Printf("FileID: %d\n", fileID)
-	fmt.Printf("Replicas:\n")
+	result := "File Info:\n"
+
+	result += fmt.Sprintf("File: %s\n", hydfsFilename)
+	result += fmt.Sprintf("FileID: %d\n", fileID)
+	replica_info := ""
 
 	for _, replica := range replicas {
 		nodeID := member.HashInfo(replica)
-		fmt.Printf("  VM: %s:%d, NodeID: %d\n", replica.Hostname, replica.Port, nodeID)
+		replica_info += fmt.Sprintf("  VM: %s:%d, NodeID: %d, \n", replica.Hostname, replica.Port, nodeID)
 	}
+	replica_info = replica_info[:len(replica_info)-2] + "\n"  // remove last comma and add newline
 
-	return nil
+	result += fmt.Sprintf("Replicas:\n%s", replica_info);
+	
+	return result;
 }
 
 // GetFromReplica fetches a file from a specific replica
@@ -403,24 +408,25 @@ func (c *Coordinator) GetFromReplica(vmAddress string, hydfsFilename, localPath 
 }
 
 // ListStore lists all files stored locally
-func (c *Coordinator) ListStore() error {
+func (c *Coordinator) ListStore() string {
 	files := c.storage.ListFiles()
-
+	result := "Stored Files:\n"
 	nodeID := member.HashInfo(c.myInfo)
-	fmt.Printf("Node ID: %d\n", nodeID)
-	fmt.Printf("Stored files:\n")
+	result += fmt.Sprintf("Node ID: %d\n", nodeID)
+	stored_file_info := ""
 
 	if len(files) == 0 {
-		fmt.Printf("  (no files stored)\n")
-		return nil
+		result += "  (no files stored)\n"
+		return result
 	}
 
 	for _, file := range files {
-		fmt.Printf("  File: %s, FileID: %d, Blocks: %d, Size: %d bytes\n",
+		stored_file_info += fmt.Sprintf("  File: %s, FileID: %d, Blocks: %d, Size: %d bytes\n",
 			file.FileName, file.FileID, len(file.Blocks), file.TotalSize)
 	}
+	result += fmt.Sprintf("Stored files:\n%s", stored_file_info)
 
-	return nil
+	return result
 }
 
 // sendToReplicas sends a block to multiple replicas in parallel

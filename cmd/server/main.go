@@ -204,19 +204,19 @@ func (s *Server) CLI(args Args, reply *string) error {
 			*reply = "Usage: ls <HyDFSfilename>"
 			return nil
 		}
-		err := s.coordinator.Ls(cmdFields[1])
-		if err != nil {
-			*reply = fmt.Sprintf("Ls failed: %v", err)
-		} else {
-			*reply = "Ls completed"
-		}
+		*reply = s.coordinator.Ls(cmdFields[1])
+		// if err != nil {
+		// 	*reply = fmt.Sprintf("Ls failed: %v", err)
+		// } else {
+		// 	*reply = "Ls completed"
+		// }
 	case "liststore":
-		err := s.coordinator.ListStore()
-		if err != nil {
-			*reply = fmt.Sprintf("ListStore failed: %v", err)
-		} else {
-			*reply = "ListStore completed"
-		}
+		*reply = s.coordinator.ListStore()
+		// if err != nil {
+		// 	*reply = fmt.Sprintf("ListStore failed: %v", err)
+		// } else {
+		// 	*reply = "ListStore completed"
+		// }
 	case "getfromreplica":
 		if len(cmdFields) < 4 {
 			*reply = "Usage: getfromreplica <VMaddress> <HyDFSfilename> <localfilename>"
