@@ -445,43 +445,38 @@ func (c *Coordinator) ListStore() error {
 
 // sendToReplicas sends a block to multiple replicas in parallel
 func (c *Coordinator) sendToReplicas(replicas []member.Info, block *Block) []error {
-	errors := make([]error, len(replicas))
-	var wg sync.WaitGroup
-	var successCount int32 // Add atomic counter
-
-	for i, replica := range replicas {
-		wg.Add(1)
-		go func(idx int, rep member.Info) {
-			defer wg.Done()
-			// Try multiple times
-			for retries := 0; retries < 3; retries++ {
-				err := c.rpcClient.CallWriteBlock(rep.Hostname, RPCPort, block)
-				if err == nil {
-					atomic.AddInt32(&successCount, 1)
-					return
-				}
-				errors[idx] = fmt.Errorf("attempt %d failed: %v", retries+1, err)
-				time.Sleep(time.Millisecond * 100) // Small delay between retries
-			}
-		}(i, replica)
-	}
-
-	wg.Wait()
-
-	// Add detailed error reporting
-	if atomic.LoadInt32(&successCount) == 0 {
-		var errDetails strings.Builder
-		errDetails.WriteString("Replication failed:\n")
-		for i, err := range errors {
-			if err != nil {
-				errDetails.WriteString(fmt.Sprintf("  %s: %v\n",
-					replicas[i].Hostname, err))
-			}
-		}
-		errors = append(errors, fmt.Errorf(errDetails.String()))
-	}
-
-	return errors
+    errors := make([]error, len(replicas))
+    var wg sync.WaitGroup
+    
+    for i, replica := range replicas {
+        wg.Add(1)
+        go func(idx int, rep member.Info) {
+            defer wg.Done()
+            
+            // Check if this is the local node
+            if member.HashInfo(rep) == c.myNodeID {
+                // Write directly to local storage
+                err := c.storage.WriteBlock(block)
+                if err != nil {
+                    errors[idx] = err
+                }
+                return
+            }
+            
+            // Otherwise use RPC
+            for retries := 0; retries < 3; retries++ {
+                err := c.rpcClient.CallWriteBlock(rep.Hostname, RPCPort, block)
+                if err == nil {
+                    return
+                }
+                errors[idx] = err
+                time.Sleep(time.Millisecond * 100)
+            }
+        }(i, replica)
+    }
+    
+    wg.Wait()
+    return errors
 }
 
 // CleanupRejoin cleans up all files when node rejoins
