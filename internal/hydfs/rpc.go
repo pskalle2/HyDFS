@@ -204,29 +204,47 @@ func NewRPCClient() *RPCClient {
 
 // CallWriteBlock sends a write block RPC
 func (rc *RPCClient) CallWriteBlock(hostname string, port int, block *Block) error {
-	client, err := rpc.Dial("tcp", fmt.Sprintf("%s:%d", hostname, port))
-	if err != nil {
-		return fmt.Errorf("failed to connect: %v", err)
+	// Don't use localhost
+	if hostname == "localhost" {
+		return fmt.Errorf("invalid hostname: localhost not allowed")
 	}
-	defer client.Close()
 
-	args := &WriteBlockArgs{Block: *block}
-	reply := &WriteBlockReply{}
+	address := fmt.Sprintf("%s:%d", hostname, port)
+	var lastErr error
 
-	call := client.Go("HyDFSService.WriteBlock", args, reply, nil)
-
-	select {
-	case <-call.Done:
-		if call.Error != nil {
-			return call.Error
+	// Try up to 3 times
+	for i := 0; i < 3; i++ {
+		client, err := rpc.Dial("tcp", address)
+		if err != nil {
+			lastErr = fmt.Errorf("failed to connect to %s: %v", address, err)
+			time.Sleep(time.Millisecond * 100)
+			continue
 		}
-		if !reply.Success {
-			return fmt.Errorf("write failed: %s", reply.Error)
+		defer client.Close()
+
+		args := &WriteBlockArgs{Block: *block}
+		reply := &WriteBlockReply{}
+
+		call := client.Go("HyDFSService.WriteBlock", args, reply, nil)
+
+		select {
+		case <-call.Done:
+			if call.Error != nil {
+				lastErr = fmt.Errorf("RPC error on %s: %v", address, call.Error)
+				continue
+			}
+			if !reply.Success {
+				lastErr = fmt.Errorf("write failed on %s: %s", address, reply.Error)
+				continue
+			}
+			return nil
+		case <-time.After(rc.timeout):
+			lastErr = fmt.Errorf("RPC timeout on %s", address)
+			continue
 		}
-		return nil
-	case <-time.After(rc.timeout):
-		return fmt.Errorf("RPC timeout")
 	}
+
+	return fmt.Errorf("all attempts failed for %s: %v", address, lastErr)
 }
 
 // CallReadBlocks reads all blocks for a file from a replica
