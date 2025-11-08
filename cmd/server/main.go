@@ -15,6 +15,7 @@ import (
 	"net/rpc"
 	"os"
 	"os/signal"
+
 	// "strconv"
 	"strings"
 	"sync"
@@ -727,7 +728,7 @@ func main() {
 
 	// create HyDFS components
 	myRing := ring.NewRing(&membership)
-	hydfsPath := "g78-mp3/tmp"
+	hydfsPath := "tmp_/.storage" // Changed from "g78-mp3/tmp"
 
 	// Check if this is a rejoin - if so, clean up old files
 	if hydfs.IsRejoin(hydfsPath) {
