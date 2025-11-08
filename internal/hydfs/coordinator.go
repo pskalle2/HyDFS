@@ -155,16 +155,6 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 		return fmt.Errorf("failed to fetch file from any replica")
 	}
 
-	// Add client's own cached blocks (read-my-writes)
-	c.cacheLock.RLock()
-	if fileCache, exists := c.clientCache[fileID]; exists {
-		if clientBlocks, exists := fileCache[clientID]; exists {
-			log.Printf("[GET] Adding %d cached blocks from client %d", len(clientBlocks), clientID)
-			blocks = append(blocks, clientBlocks...)
-		}
-	}
-	c.cacheLock.RUnlock()
-
 	log.Printf("[GET] Total blocks before sorting: %d", len(blocks))
 
 	// Sort blocks by (ClientID, SeqNum, Timestamp)
@@ -255,14 +245,6 @@ func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) e
 
 	// Send to all replicas
 	errors := c.sendToReplicas(replicas, block)
-
-	// Cache this block for read-my-writes
-	c.cacheLock.Lock()
-	if _, exists := c.clientCache[fileID]; !exists {
-		c.clientCache[fileID] = make(map[uint64][]Block)
-	}
-	c.clientCache[fileID][clientID] = append(c.clientCache[fileID][clientID], *block)
-	c.cacheLock.Unlock()
 
 	// Print results
 	successReplicas := []string{}
