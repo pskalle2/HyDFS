@@ -9,7 +9,9 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -445,24 +447,40 @@ func (c *Coordinator) ListStore() error {
 func (c *Coordinator) sendToReplicas(replicas []member.Info, block *Block) []error {
 	errors := make([]error, len(replicas))
 	var wg sync.WaitGroup
+	var successCount int32 // Add atomic counter
 
-	log.Printf("[SEND] Starting replication to %d nodes", len(replicas))
 	for i, replica := range replicas {
 		wg.Add(1)
 		go func(idx int, rep member.Info) {
 			defer wg.Done()
-			log.Printf("[SEND] Attempting connection to %s:%d", rep.Hostname, RPCPort)
-			errors[idx] = c.rpcClient.CallWriteBlock(rep.Hostname, RPCPort, block)
-			if errors[idx] != nil {
-				log.Printf("[SEND] Failed to send to %s: %v (error type: %T)",
-					rep.Hostname, errors[idx], errors[idx])
-			} else {
-				log.Printf("[SEND] Successfully sent block to %s", rep.Hostname)
+			// Try multiple times
+			for retries := 0; retries < 3; retries++ {
+				err := c.rpcClient.CallWriteBlock(rep.Hostname, RPCPort, block)
+				if err == nil {
+					atomic.AddInt32(&successCount, 1)
+					return
+				}
+				errors[idx] = fmt.Errorf("attempt %d failed: %v", retries+1, err)
+				time.Sleep(time.Millisecond * 100) // Small delay between retries
 			}
 		}(i, replica)
 	}
 
 	wg.Wait()
+
+	// Add detailed error reporting
+	if atomic.LoadInt32(&successCount) == 0 {
+		var errDetails strings.Builder
+		errDetails.WriteString("Replication failed:\n")
+		for i, err := range errors {
+			if err != nil {
+				errDetails.WriteString(fmt.Sprintf("  %s: %v\n",
+					replicas[i].Hostname, err))
+			}
+		}
+		errors = append(errors, fmt.Errorf(errDetails.String()))
+	}
+
 	return errors
 }
 
