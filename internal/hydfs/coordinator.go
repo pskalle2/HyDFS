@@ -19,7 +19,6 @@ import (
 const (
 	ReplicationFactor = 3
 	RPCPort           = 12345
-	UserFilesDir      = "tmp_" // Directory for user-facing files
 )
 
 // Coordinator handles file operations and coordinates with replicas
@@ -107,18 +106,6 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 		return fmt.Errorf("failed to replicate to any node")
 	}
 
-	// Save a local copy of the file to tmp_/<hydfsFilename>
-	if err := os.MkdirAll(UserFilesDir, 0755); err != nil {
-		log.Printf("[CREATE] Warning: failed to create user files directory: %v", err)
-	} else {
-		localCopyPath := filepath.Join(UserFilesDir, hydfsFilename)
-		if err := ioutil.WriteFile(localCopyPath, data, 0644); err != nil {
-			log.Printf("[CREATE] Warning: failed to save local copy: %v", err)
-		} else {
-			log.Printf("[CREATE] Saved local copy to: %s", localCopyPath)
-		}
-	}
-
 	log.Printf("[CREATE] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
 	fmt.Printf("File created successfully. Replicated to: %v\n", successReplicas)
 
@@ -127,14 +114,15 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 
 // Get fetches a file from HyDFS
 func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) error {
-	// Ensure user files directory exists
-	if err := os.MkdirAll(UserFilesDir, 0755); err != nil {
-		return fmt.Errorf("failed to create user files directory: %v", err)
+	// Always store files in tmp directory
+	tmpDir := "tmp"
+	if err := os.MkdirAll(tmpDir, 0755); err != nil {
+		return fmt.Errorf("failed to create tmp directory: %v", err)
 	}
 
 	// Use only the base filename, ignore any directory path provided
 	baseFilename := filepath.Base(localPath)
-	actualPath := filepath.Join(UserFilesDir, baseFilename)
+	actualPath := filepath.Join(tmpDir, baseFilename)
 
 	log.Printf("[GET] Starting: hydfs=%s, storing to=%s, client=%d", hydfsFilename, actualPath, clientID)
 
@@ -199,7 +187,7 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 	}
 	log.Printf("[GET] Total data size: %d bytes", len(allData))
 
-	// Write to local file in tmp_ directory
+	// Write to local file in tmp directory
 	log.Printf("[GET] Writing %d bytes to %s", len(allData), actualPath)
 	err := ioutil.WriteFile(actualPath, allData, 0644)
 	if err != nil {
@@ -408,16 +396,7 @@ func (c *Coordinator) Ls(hydfsFilename string) string {
 
 // GetFromReplica fetches a file from a specific replica
 func (c *Coordinator) GetFromReplica(vmAddress string, hydfsFilename, localPath string) error {
-	// Ensure user files directory exists
-	if err := os.MkdirAll(UserFilesDir, 0755); err != nil {
-		return fmt.Errorf("failed to create user files directory: %v", err)
-	}
-
-	// Use only the base filename, store in tmp_
-	baseFilename := filepath.Base(localPath)
-	actualPath := filepath.Join(UserFilesDir, baseFilename)
-
-	log.Printf("[GET_FROM_REPLICA] Starting: vm=%s, hydfs=%s, storing to=%s", vmAddress, hydfsFilename, actualPath)
+	log.Printf("[GET_FROM_REPLICA] Starting: vm=%s, hydfs=%s, local=%s", vmAddress, hydfsFilename, localPath)
 
 	fileID := ring.HashFilename(hydfsFilename)
 
@@ -448,14 +427,14 @@ func (c *Coordinator) GetFromReplica(vmAddress string, hydfsFilename, localPath 
 		allData = append(allData, block.Data...)
 	}
 
-	// Write to local file in tmp_ directory
-	err = ioutil.WriteFile(actualPath, allData, 0644)
+	// Write to local file
+	err = ioutil.WriteFile(localPath, allData, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to write local file: %v", err)
 	}
 
 	log.Printf("[GET_FROM_REPLICA] Completed: size=%d bytes", len(allData))
-	fmt.Printf("File fetched from replica: %d bytes written to %s\n", len(allData), actualPath)
+	fmt.Printf("File fetched from replica: %d bytes written to %s\n", len(allData), localPath)
 
 	return nil
 }
@@ -605,13 +584,11 @@ func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles
 // IsRejoin checks if this is a rejoin by looking for version changes
 func IsRejoin(basePath string) bool {
 	// Check if storage directory exists and has files
-	// basePath is now "tmp_/.storage", so check the parent "tmp_"
-	parentDir := filepath.Dir(basePath)
-	if _, err := os.Stat(parentDir); os.IsNotExist(err) {
+	if _, err := os.Stat(basePath); os.IsNotExist(err) {
 		return false
 	}
 
-	files, err := ioutil.ReadDir(parentDir)
+	files, err := ioutil.ReadDir(basePath)
 	if err != nil {
 		return false
 	}
