@@ -387,6 +387,9 @@ func (c *Coordinator) Merge(hydfsFilename string) error {
 // Ls lists the replicas storing a file
 func (c *Coordinator) Ls(hydfsFilename string) string {
 	fileID := ring.HashFilename(hydfsFilename)
+	if !c.storage.FileExists(fileID) {
+		return fmt.Sprintf("File %s does not exist in the system.\n", hydfsFilename)
+	}
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 
 	result := "File Info:\n---------------\n"
