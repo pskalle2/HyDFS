@@ -59,12 +59,18 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
+	log.Printf("[CREATE] Ring state: %s", c.ring.PrintRing()) // Add this line
+	log.Printf("[CREATE] My node ID: %d", c.myNodeID)         // Add this line
 	if len(replicas) == 0 {
+		log.Printf("[CREATE] Error: No replicas found in ring") // Add this line
 		return fmt.Errorf("no replicas available")
 	}
 
-	// Add debug logging for replicas
-	log.Printf("[CREATE] Found %d replicas for file: %v", len(replicas), replicas)
+	// Add more detailed replica logging
+	log.Printf("[CREATE] Found replicas:")
+	for i, replica := range replicas {
+		log.Printf("  Replica %d: %+v", i, replica)
+	}
 
 	// Check if file already exists on any replica
 	for _, replica := range replicas {
@@ -441,14 +447,16 @@ func (c *Coordinator) sendToReplicas(replicas []member.Info, block *Block) []err
 	errors := make([]error, len(replicas))
 	var wg sync.WaitGroup
 
+	log.Printf("[SEND] Starting replication to %d nodes", len(replicas))
 	for i, replica := range replicas {
 		wg.Add(1)
 		go func(idx int, rep member.Info) {
 			defer wg.Done()
-			log.Printf("[SEND] Attempting to send block %s to %s", block.BlockID, rep.Hostname)
+			log.Printf("[SEND] Attempting connection to %s:%d", rep.Hostname, RPCPort)
 			errors[idx] = c.rpcClient.CallWriteBlock(rep.Hostname, RPCPort, block)
 			if errors[idx] != nil {
-				log.Printf("[SEND] Failed to send to %s: %v", rep.Hostname, errors[idx])
+				log.Printf("[SEND] Failed to send to %s: %v (error type: %T)",
+					rep.Hostname, errors[idx], errors[idx])
 			} else {
 				log.Printf("[SEND] Successfully sent block to %s", rep.Hostname)
 			}
