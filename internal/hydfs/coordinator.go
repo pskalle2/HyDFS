@@ -7,8 +7,10 @@ import (
 	"io/ioutil"
 	"log"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -115,26 +117,43 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) error {
 	log.Printf("[GET] Starting: hydfs=%s, local=%s, client=%d", hydfsFilename, localPath, clientID)
 
+	// Get absolute path for better logging
+	absPath, err := os.Getwd()
+	if err != nil {
+		log.Printf("[GET] Warning: couldn't get working directory: %v", err)
+	} else {
+		log.Printf("[GET] Current working directory: %s", absPath)
+		if !strings.HasPrefix(localPath, "/") {
+			log.Printf("[GET] Will write to relative path: %s/%s", absPath, localPath)
+		}
+	}
+
 	fileID := ring.HashFilename(hydfsFilename)
+	log.Printf("[GET] Computed FileID: %d", fileID)
 
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 	if len(replicas) == 0 {
 		return fmt.Errorf("no replicas available")
 	}
+	log.Printf("[GET] Found %d replicas", len(replicas))
 
 	// Try to fetch from each replica
 	var blocks []Block
 	var fetchErr error
 
-	for _, replica := range replicas {
+	for i, replica := range replicas {
+		log.Printf("[GET] Attempting to fetch from replica %d: %s:%d", i+1, replica.Hostname, replica.Port)
 		blocks, fetchErr = c.rpcClient.CallReadBlocks(replica.Hostname, RPCPort, fileID)
 		if fetchErr == nil && len(blocks) > 0 {
+			log.Printf("[GET] Successfully fetched %d blocks from %s", len(blocks), replica.Hostname)
 			break
 		}
+		log.Printf("[GET] Failed to fetch from %s: %v", replica.Hostname, fetchErr)
 	}
 
 	if fetchErr != nil || len(blocks) == 0 {
+		log.Printf("[GET] Failed to fetch file from any replica. Last error: %v, blocks: %d", fetchErr, len(blocks))
 		return fmt.Errorf("failed to fetch file from any replica")
 	}
 
@@ -142,10 +161,13 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 	c.cacheLock.RLock()
 	if fileCache, exists := c.clientCache[fileID]; exists {
 		if clientBlocks, exists := fileCache[clientID]; exists {
+			log.Printf("[GET] Adding %d cached blocks from client %d", len(clientBlocks), clientID)
 			blocks = append(blocks, clientBlocks...)
 		}
 	}
 	c.cacheLock.RUnlock()
+
+	log.Printf("[GET] Total blocks before sorting: %d", len(blocks))
 
 	// Sort blocks by (ClientID, SeqNum, Timestamp)
 	sort.Slice(blocks, func(i, j int) bool {
@@ -160,14 +182,37 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 
 	// Combine data
 	var allData []byte
-	for _, block := range blocks {
+	for i, block := range blocks {
+		log.Printf("[GET] Block[%d]: ClientID=%d, SeqNum=%d, Size=%d bytes",
+			i, block.ClientID, block.SeqNum, block.Size)
 		allData = append(allData, block.Data...)
+	}
+	log.Printf("[GET] Total data size: %d bytes", len(allData))
+
+	// Create directory if needed
+	dir := filepath.Dir(localPath)
+	if dir != "." && dir != "" {
+		log.Printf("[GET] Creating directory: %s", dir)
+		err := os.MkdirAll(dir, 0755)
+		if err != nil {
+			log.Printf("[GET] Failed to create directory: %v", err)
+			return fmt.Errorf("failed to create directory: %v", err)
+		}
 	}
 
 	// Write to local file
-	err := ioutil.WriteFile(localPath, allData, 0644)
+	log.Printf("[GET] Writing %d bytes to %s", len(allData), localPath)
+	err = ioutil.WriteFile(localPath, allData, 0644)
 	if err != nil {
+		log.Printf("[GET] Failed to write file: %v", err)
 		return fmt.Errorf("failed to write local file: %v", err)
+	}
+
+	// Verify file was written
+	if fileInfo, err := os.Stat(localPath); err == nil {
+		log.Printf("[GET] File successfully written: %s (size: %d bytes)", localPath, fileInfo.Size())
+	} else {
+		log.Printf("[GET] Warning: couldn't stat file after writing: %v", err)
 	}
 
 	log.Printf("[GET] Completed: hydfs=%s, size=%d bytes", hydfsFilename, len(allData))
