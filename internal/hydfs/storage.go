@@ -99,8 +99,24 @@ func (sm *StorageManager) WriteBlock(block *Block) error {
 		log.Printf("[STORAGE] File metadata already exists for FileID=%d", block.FileID)
 	}
 
-	metadata.AddBlock(block.GetMetadata())
-	log.Printf("[STORAGE] File now has %d blocks", len(metadata.Blocks))
+	// Check if block already exists in metadata (to prevent duplicates)
+	blockExists := false
+	existingBlocks := metadata.GetBlocks()
+	for _, existingBlock := range existingBlocks {
+		if existingBlock.BlockID == block.BlockID {
+			blockExists = true
+			log.Printf("[STORAGE] Block %s already exists in metadata, skipping duplicate", block.BlockID)
+			break
+		}
+	}
+
+	// Only add block if it doesn't already exist
+	if !blockExists {
+		metadata.AddBlock(block.GetMetadata())
+		log.Printf("[STORAGE] Added new block. File now has %d blocks", len(metadata.Blocks))
+	} else {
+		log.Printf("[STORAGE] Block not added (duplicate). File has %d blocks", len(metadata.Blocks))
+	}
 
 	// Save metadata to disk
 	err = sm.saveMetadata(metadata)
