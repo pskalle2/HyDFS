@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
 	"github.com/google/uuid"
 )
 
@@ -53,13 +54,18 @@ func (sm *StorageManager) WriteBlock(block *Block) error {
 	sm.lock.Lock()
 	defer sm.lock.Unlock()
 
+	log.Printf("[STORAGE] WriteBlock called: FileID=%d, FileName=%s, BlockID=%s",
+		block.FileID, block.FileName, block.BlockID)
+
 	// Generate unique block ID if not set
 	if block.BlockID == "" {
 		block.BlockID = uuid.New().String()
+		log.Printf("[STORAGE] Generated new BlockID: %s", block.BlockID)
 	}
 
 	// Create file directory if it doesn't exist
 	fileDir := filepath.Join(sm.basePath, fmt.Sprintf("%d", block.FileID))
+	log.Printf("[STORAGE] Creating file directory: %s", fileDir)
 	err := os.MkdirAll(fileDir, 0755)
 	if err != nil {
 		return fmt.Errorf("failed to create file directory: %v", err)
@@ -67,6 +73,7 @@ func (sm *StorageManager) WriteBlock(block *Block) error {
 
 	// Write block to disk
 	blockPath := filepath.Join(fileDir, fmt.Sprintf("%s.block", block.BlockID))
+	log.Printf("[STORAGE] Writing block to: %s", blockPath)
 	blockData, err := block.Serialize()
 	if err != nil {
 		return fmt.Errorf("failed to serialize block: %v", err)
@@ -79,15 +86,21 @@ func (sm *StorageManager) WriteBlock(block *Block) error {
 
 	// Update in-memory structures
 	sm.blocks[block.BlockID] = block
+	log.Printf("[STORAGE] Added block to in-memory map. Total blocks: %d", len(sm.blocks))
 
 	// Update or create file metadata
 	metadata, exists := sm.files[block.FileID]
 	if !exists {
+		log.Printf("[STORAGE] Creating new file metadata for FileID=%d", block.FileID)
 		metadata = NewFileMetadata(block.FileName, block.FileID)
 		sm.files[block.FileID] = metadata
+		log.Printf("[STORAGE] Added file to in-memory map. Total files: %d", len(sm.files))
+	} else {
+		log.Printf("[STORAGE] File metadata already exists for FileID=%d", block.FileID)
 	}
 
 	metadata.AddBlock(block.GetMetadata())
+	log.Printf("[STORAGE] File now has %d blocks", len(metadata.Blocks))
 
 	// Save metadata to disk
 	err = sm.saveMetadata(metadata)
@@ -95,7 +108,7 @@ func (sm *StorageManager) WriteBlock(block *Block) error {
 		return fmt.Errorf("failed to save metadata: %v", err)
 	}
 
-	log.Printf("[STORAGE] Block written: FileID=%d, BlockID=%s, Size=%d bytes",
+	log.Printf("[STORAGE] Block written successfully: FileID=%d, BlockID=%s, Size=%d bytes",
 		block.FileID, block.BlockID, block.Size)
 
 	return nil
@@ -220,11 +233,23 @@ func (sm *StorageManager) ListFiles() []FileMetadata {
 	sm.lock.RLock()
 	defer sm.lock.RUnlock()
 
+	log.Printf("[STORAGE] ListFiles called. Files in memory: %d", len(sm.files))
+	log.Printf("[STORAGE] Blocks in memory: %d", len(sm.blocks))
+	log.Printf("[STORAGE] Base path: %s", sm.basePath)
+
+	// Debug: list all file IDs
+	for fileID := range sm.files {
+		log.Printf("[STORAGE] File in memory: FileID=%d", fileID)
+	}
+
 	files := make([]FileMetadata, 0, len(sm.files))
 	for _, metadata := range sm.files {
+		log.Printf("[STORAGE] Adding file to result: %s (FileID=%d, Blocks=%d)",
+			metadata.FileName, metadata.FileID, len(metadata.Blocks))
 		files = append(files, *metadata)
 	}
 
+	log.Printf("[STORAGE] Returning %d files", len(files))
 	return files
 }
 
@@ -302,41 +327,52 @@ func (sm *StorageManager) saveMetadata(metadata *FileMetadata) error {
 
 // loadFromDisk loads all files and blocks from disk into memory
 func (sm *StorageManager) loadFromDisk() {
+	log.Printf("[STORAGE] Loading files from disk: %s", sm.basePath)
+
 	files, err := os.ReadDir(sm.basePath)
 	if err != nil {
-		log.Printf("Warning: failed to read storage directory: %v", err)
+		log.Printf("[STORAGE] Warning: failed to read storage directory: %v", err)
 		return
 	}
 
+	log.Printf("[STORAGE] Found %d entries in base directory", len(files))
+
 	for _, fileInfo := range files {
 		if !fileInfo.IsDir() {
+			log.Printf("[STORAGE] Skipping non-directory: %s", fileInfo.Name())
 			continue
 		}
 
+		log.Printf("[STORAGE] Processing directory: %s", fileInfo.Name())
 		fileDir := filepath.Join(sm.basePath, fileInfo.Name())
 
 		// Load metadata
 		metadataPath := filepath.Join(fileDir, "metadata.json")
+		log.Printf("[STORAGE] Reading metadata from: %s", metadataPath)
 		metadataData, err := os.ReadFile(metadataPath)
 		if err != nil {
-			log.Printf("Warning: failed to read metadata for %s: %v", fileInfo.Name(), err)
+			log.Printf("[STORAGE] Warning: failed to read metadata for %s: %v", fileInfo.Name(), err)
 			continue
 		}
 
 		metadata, err := DeserializeFileMetadata(metadataData)
 		if err != nil {
-			log.Printf("Warning: failed to deserialize metadata for %s: %v", fileInfo.Name(), err)
+			log.Printf("[STORAGE] Warning: failed to deserialize metadata for %s: %v", fileInfo.Name(), err)
 			continue
 		}
 
 		sm.files[metadata.FileID] = metadata
+		log.Printf("[STORAGE] Loaded file metadata: %s (FileID=%d)", metadata.FileName, metadata.FileID)
 
 		// Load blocks
 		blockFiles, err := os.ReadDir(fileDir)
 		if err != nil {
-			log.Printf("Warning: failed to read blocks for %s: %v", fileInfo.Name(), err)
+			log.Printf("[STORAGE] Warning: failed to read blocks for %s: %v", fileInfo.Name(), err)
 			continue
 		}
+
+		log.Printf("[STORAGE] Found %d block files", len(blockFiles))
+		blockCount := 0
 
 		for _, blockFile := range blockFiles {
 			if blockFile.Name() == "metadata.json" {
@@ -344,22 +380,28 @@ func (sm *StorageManager) loadFromDisk() {
 			}
 
 			blockPath := filepath.Join(fileDir, blockFile.Name())
+			log.Printf("[STORAGE] Reading block: %s", blockPath)
 			blockData, err := os.ReadFile(blockPath)
 			if err != nil {
-				log.Printf("Warning: failed to read block %s: %v", blockFile.Name(), err)
+				log.Printf("[STORAGE] Warning: failed to read block %s: %v", blockFile.Name(), err)
 				continue
 			}
 
 			block, err := DeserializeBlock(blockData)
 			if err != nil {
-				log.Printf("Warning: failed to deserialize block %s: %v", blockFile.Name(), err)
+				log.Printf("[STORAGE] Warning: failed to deserialize block %s: %v", blockFile.Name(), err)
 				continue
 			}
 
 			sm.blocks[block.BlockID] = block
+			blockCount++
+			log.Printf("[STORAGE] Loaded block: %s", block.BlockID)
 		}
 
 		log.Printf("[STORAGE] Loaded file: %s (FileID=%d, Blocks=%d)",
-			metadata.FileName, metadata.FileID, len(metadata.Blocks))
+			metadata.FileName, metadata.FileID, blockCount)
 	}
+
+	log.Printf("[STORAGE] Load complete. Total files: %d, Total blocks: %d",
+		len(sm.files), len(sm.blocks))
 }

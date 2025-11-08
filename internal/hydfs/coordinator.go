@@ -355,11 +355,11 @@ func (c *Coordinator) Ls(hydfsFilename string) string {
 		nodeID := member.HashInfo(replica)
 		replica_info += fmt.Sprintf("  VM: %s:%d, NodeID: %d, \n", replica.Hostname, replica.Port, nodeID)
 	}
-	replica_info = replica_info[:len(replica_info)-2] + "\n"  // remove last comma and add newline
+	replica_info = replica_info[:len(replica_info)-2] + "\n" // remove last comma and add newline
 
-	result += fmt.Sprintf("Replicas:\n%s", replica_info);
-	
-	return result;
+	result += fmt.Sprintf("Replicas:\n%s", replica_info)
+
+	return result
 }
 
 // GetFromReplica fetches a file from a specific replica
@@ -409,23 +409,32 @@ func (c *Coordinator) GetFromReplica(vmAddress string, hydfsFilename, localPath 
 
 // ListStore lists all files stored locally
 func (c *Coordinator) ListStore() string {
+	log.Printf("[LISTSTORE] Starting ListStore operation")
+	log.Printf("[LISTSTORE] NodeID: %d, Hostname: %s", c.myNodeID, c.myInfo.Hostname)
+
 	files := c.storage.ListFiles()
+	log.Printf("[LISTSTORE] Retrieved %d files from storage", len(files))
+
 	result := "Stored Files:\n"
 	nodeID := member.HashInfo(c.myInfo)
 	result += fmt.Sprintf("Node ID: %d\n", nodeID)
 	stored_file_info := ""
 
 	if len(files) == 0 {
+		log.Printf("[LISTSTORE] No files found in storage")
 		result += "  (no files stored)\n"
 		return result
 	}
 
-	for _, file := range files {
+	for i, file := range files {
+		log.Printf("[LISTSTORE] File[%d]: Name=%s, FileID=%d, Blocks=%d, Size=%d",
+			i, file.FileName, file.FileID, len(file.Blocks), file.TotalSize)
 		stored_file_info += fmt.Sprintf("  File: %s, FileID: %d, Blocks: %d, Size: %d bytes\n",
 			file.FileName, file.FileID, len(file.Blocks), file.TotalSize)
 	}
 	result += fmt.Sprintf("Stored files:\n%s", stored_file_info)
 
+	log.Printf("[LISTSTORE] Completed successfully")
 	return result
 }
 
