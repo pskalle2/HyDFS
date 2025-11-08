@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -16,19 +17,19 @@ import (
 
 const (
 	ReplicationFactor = 3
-	RPCPort          = 12345
+	RPCPort           = 12345
 )
 
 // Coordinator handles file operations and coordinates with replicas
 type Coordinator struct {
-	ring         *ring.Ring
-	storage      *StorageManager
-	membership   *member.Membership
-	rpcClient    *RPCClient
-	myInfo       member.Info
-	myNodeID     uint64
-	clientCache  map[uint64]map[uint64][]Block // FileID -> ClientID -> Blocks (for read-my-writes)
-	cacheLock    sync.RWMutex
+	ring        *ring.Ring
+	storage     *StorageManager
+	membership  *member.Membership
+	rpcClient   *RPCClient
+	myInfo      member.Info
+	myNodeID    uint64
+	clientCache map[uint64]map[uint64][]Block // FileID -> ClientID -> Blocks (for read-my-writes)
+	cacheLock   sync.RWMutex
 }
 
 // NewCoordinator creates a new coordinator
@@ -46,6 +47,11 @@ func NewCoordinator(r *ring.Ring, storage *StorageManager, membership *member.Me
 
 // Create creates a new file in HyDFS
 func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) error {
+	// Convert simple number input to full kaggle file path
+	if num, err := strconv.Atoi(localPath); err == nil {
+		localPath = fmt.Sprintf("kaggle_data_/business_%d.txt", num)
+	}
+
 	log.Printf("[CREATE] Starting: local=%s, hydfs=%s, client=%d", localPath, hydfsFilename, clientID)
 
 	// Compute file ID
