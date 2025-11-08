@@ -2,22 +2,20 @@ package hydfs
 
 import (
 	"fmt"
-	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
 	"sync"
-
 	"github.com/google/uuid"
 )
 
 // StorageManager handles local file storage for HyDFS
 type StorageManager struct {
-	basePath  string                       // Base directory for HyDFS storage
-	files     map[uint64]*FileMetadata     // FileID -> metadata
-	blocks    map[string]*Block            // BlockID -> block
-	clientSeq map[uint64]uint64            // ClientID -> last sequence number used
-	lock      sync.RWMutex                 // Protects maps
+	basePath  string                   // Base directory for HyDFS storage
+	files     map[uint64]*FileMetadata // FileID -> metadata
+	blocks    map[string]*Block        // BlockID -> block
+	clientSeq map[uint64]uint64        // ClientID -> last sequence number used
+	lock      sync.RWMutex             // Protects maps
 }
 
 // NewStorageManager creates a new StorageManager
@@ -74,7 +72,7 @@ func (sm *StorageManager) WriteBlock(block *Block) error {
 		return fmt.Errorf("failed to serialize block: %v", err)
 	}
 
-	err = ioutil.WriteFile(blockPath, blockData, 0644)
+	err = os.WriteFile(blockPath, blockData, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to write block file: %v", err)
 	}
@@ -266,7 +264,7 @@ func (sm *StorageManager) ReplaceBlocks(fileID uint64, newBlocks []*Block) error
 			return fmt.Errorf("failed to serialize block: %v", err)
 		}
 
-		err = ioutil.WriteFile(blockPath, blockData, 0644)
+		err = os.WriteFile(blockPath, blockData, 0644)
 		if err != nil {
 			return fmt.Errorf("failed to write block: %v", err)
 		}
@@ -299,12 +297,12 @@ func (sm *StorageManager) saveMetadata(metadata *FileMetadata) error {
 		return err
 	}
 
-	return ioutil.WriteFile(metadataPath, data, 0644)
+	return os.WriteFile(metadataPath, data, 0644)
 }
 
 // loadFromDisk loads all files and blocks from disk into memory
 func (sm *StorageManager) loadFromDisk() {
-	files, err := ioutil.ReadDir(sm.basePath)
+	files, err := os.ReadDir(sm.basePath)
 	if err != nil {
 		log.Printf("Warning: failed to read storage directory: %v", err)
 		return
@@ -319,7 +317,7 @@ func (sm *StorageManager) loadFromDisk() {
 
 		// Load metadata
 		metadataPath := filepath.Join(fileDir, "metadata.json")
-		metadataData, err := ioutil.ReadFile(metadataPath)
+		metadataData, err := os.ReadFile(metadataPath)
 		if err != nil {
 			log.Printf("Warning: failed to read metadata for %s: %v", fileInfo.Name(), err)
 			continue
@@ -334,7 +332,7 @@ func (sm *StorageManager) loadFromDisk() {
 		sm.files[metadata.FileID] = metadata
 
 		// Load blocks
-		blockFiles, err := ioutil.ReadDir(fileDir)
+		blockFiles, err := os.ReadDir(fileDir)
 		if err != nil {
 			log.Printf("Warning: failed to read blocks for %s: %v", fileInfo.Name(), err)
 			continue
@@ -346,7 +344,7 @@ func (sm *StorageManager) loadFromDisk() {
 			}
 
 			blockPath := filepath.Join(fileDir, blockFile.Name())
-			blockData, err := ioutil.ReadFile(blockPath)
+			blockData, err := os.ReadFile(blockPath)
 			if err != nil {
 				log.Printf("Warning: failed to read block %s: %v", blockFile.Name(), err)
 				continue
