@@ -52,24 +52,25 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 		localPath = fmt.Sprintf("kaggle_data_/business_%d.txt", num)
 	}
 
-	log.Printf("[CREATE] Starting: local=%s, hydfs=%s, client=%d", localPath, hydfsFilename, clientID)
+	fmt.Println("[CREATE] Starting:", localPath, hydfsFilename, clientID)
 
 	// Compute file ID
 	fileID := ring.HashFilename(hydfsFilename)
 
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
-	log.Printf("[CREATE] Ring state: %s", c.ring.PrintRing()) // Add this line
-	log.Printf("[CREATE] My node ID: %d", c.myNodeID)         // Add this line
+	fmt.Println("[CREATE] Ring state:", c.ring.PrintRing())
+	fmt.Println("[CREATE] My node ID:", c.myNodeID)
+
 	if len(replicas) == 0 {
-		log.Printf("[CREATE] Error: No replicas found in ring") // Add this line
+		fmt.Println("[CREATE] Error: No replicas found in ring")
 		return fmt.Errorf("no replicas available")
 	}
 
 	// Add more detailed replica logging
-	log.Printf("[CREATE] Found replicas:")
+	fmt.Println("[CREATE] Found replicas:")
 	for i, replica := range replicas {
-		log.Printf("  Replica %d: %+v", i, replica)
+		fmt.Printf("  Replica %d: %+v\n", i, replica)
 	}
 
 	// Check if file already exists on any replica
