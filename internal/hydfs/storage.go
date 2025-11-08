@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 
 	"github.com/google/uuid"
@@ -107,40 +106,6 @@ func (sm *StorageManager) WriteBlock(block *Block) error {
 	err = sm.saveMetadata(metadata)
 	if err != nil {
 		return fmt.Errorf("failed to save metadata: %v", err)
-	}
-
-	// NEW: Also save the user-facing .txt file in tmp_/<hydfsFilename>
-	// Get all blocks for this file and reconstruct it
-	blocks, err := sm.GetFileBlocks(block.FileID)
-	if err == nil && len(blocks) > 0 {
-		// Sort blocks to reconstruct file in correct order
-		sort.Slice(blocks, func(i, j int) bool {
-			if blocks[i].ClientID != blocks[j].ClientID {
-				return blocks[i].ClientID < blocks[j].ClientID
-			}
-			if blocks[i].SeqNum != blocks[j].SeqNum {
-				return blocks[i].SeqNum < blocks[j].SeqNum
-			}
-			return blocks[i].Timestamp.Before(blocks[j].Timestamp)
-		})
-
-		// Combine all block data
-		var allData []byte
-		for _, b := range blocks {
-			allData = append(allData, b.Data...)
-		}
-
-		// Save to tmp_/<hydfsFilename>
-		userFilePath := filepath.Join(UserFilesDir, block.FileName)
-		if err := os.MkdirAll(UserFilesDir, 0755); err != nil {
-			log.Printf("[STORAGE] Warning: failed to create user files directory: %v", err)
-		} else {
-			if err := os.WriteFile(userFilePath, allData, 0644); err != nil {
-				log.Printf("[STORAGE] Warning: failed to save user-facing file: %v", err)
-			} else {
-				log.Printf("[STORAGE] Saved user-facing file to: %s (%d bytes)", userFilePath, len(allData))
-			}
-		}
 	}
 
 	log.Printf("[STORAGE] Block written successfully: FileID=%d, BlockID=%s, Size=%d bytes",

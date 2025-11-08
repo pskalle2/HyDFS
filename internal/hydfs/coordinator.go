@@ -107,6 +107,18 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 		return fmt.Errorf("failed to replicate to any node")
 	}
 
+	// Save a local copy of the file to tmp_/<hydfsFilename>
+	if err := os.MkdirAll(UserFilesDir, 0755); err != nil {
+		log.Printf("[CREATE] Warning: failed to create user files directory: %v", err)
+	} else {
+		localCopyPath := filepath.Join(UserFilesDir, hydfsFilename)
+		if err := ioutil.WriteFile(localCopyPath, data, 0644); err != nil {
+			log.Printf("[CREATE] Warning: failed to save local copy: %v", err)
+		} else {
+			log.Printf("[CREATE] Saved local copy to: %s", localCopyPath)
+		}
+	}
+
 	log.Printf("[CREATE] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
 	fmt.Printf("File created successfully. Replicated to: %v\n", successReplicas)
 
@@ -375,9 +387,6 @@ func (c *Coordinator) Merge(hydfsFilename string) error {
 // Ls lists the replicas storing a file
 func (c *Coordinator) Ls(hydfsFilename string) string {
 	fileID := ring.HashFilename(hydfsFilename)
-	if !c.storage.FileExists(fileID) {
-		return fmt.Sprintf("File %s does not exist in the system.\n", hydfsFilename)
-	}
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 
 	result := "File Info:\n---------------\n"
