@@ -15,6 +15,7 @@ import (
 	"net/rpc"
 	"os"
 	"os/signal"
+
 	// "strconv"
 	"strings"
 	"sync"
@@ -607,12 +608,10 @@ func (s *Server) startUDPListenerLoop(waitGroup *sync.WaitGroup) {
 
 func (s *Server) startFailureDetectorLoop(waitGroup *sync.WaitGroup) {
 	defer waitGroup.Done()
-	// create ticker
 	ticker := time.NewTicker(s.Tround)
 	defer ticker.Stop()
 	log.Printf("Failure detector stared with a period of %s", s.Tround.String())
 
-	// The main event loop
 	for range ticker.C {
 		s.lock.RLock()
 		suspicionMode := s.suspicionMode
@@ -628,6 +627,9 @@ func (s *Server) startFailureDetectorLoop(waitGroup *sync.WaitGroup) {
 			log.Fatal("Isolated from the master, restarting")
 		}
 
+		// NEW: Track failures for re-replication
+		previousMap := s.membership.GetInfoMap()
+
 		switch state {
 		case Swim:
 			size := s.swim.SwimStep(s.Id, s.Info, s.K, s.TpingFail, s.TpingReqFail, s.Tcleanup, suspicionMode)
@@ -636,7 +638,18 @@ func (s *Server) startFailureDetectorLoop(waitGroup *sync.WaitGroup) {
 			size := s.gossip.GossipStep(s.Id, s.Tfail, s.Tsuspect, s.Tcleanup, suspicionMode)
 			s.OutFlow.Add(size)
 		}
-		// TODO: change period
+
+		// NEW: Check for newly failed nodes and trigger re-replication
+		currentMap := s.membership.GetInfoMap()
+		for nodeID, prevInfo := range previousMap {
+			if currInfo, exists := currentMap[nodeID]; exists {
+				// Check if node just transitioned to Failed
+				if prevInfo.State != member.Failed && currInfo.State == member.Failed {
+					log.Printf("[RE-REPLICATION] Node %d failed, triggering re-replication", nodeID)
+					go s.coordinator.HandleFailure(nodeID)
+				}
+			}
+		}
 	}
 }
 

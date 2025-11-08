@@ -518,27 +518,50 @@ func (c *Coordinator) HandleFailure(failedNodeID uint64) {
 	files := c.storage.ListFiles()
 
 	for _, file := range files {
-		// Check if we should still store this file
+		// Get current replicas (after failure)
+		currentReplicas := c.ring.GetSuccessors(file.FileID, ReplicationFactor)
+
+		// Check if we're still supposed to be a replica
 		shouldStore := c.ring.ShouldStoreFile(file.FileID, c.myNodeID, ReplicationFactor)
 
-		if shouldStore {
-			// Check if we need to replicate to new nodes
-			replicas := c.ring.GetSuccessors(file.FileID, ReplicationFactor)
+		if !shouldStore {
+			// We're no longer a replica, delete the file
+			log.Printf("[RE-REPLICATION] Deleting file %s (no longer a replica)", file.FileName)
+			c.storage.DeleteFile(file.FileID)
+			continue
+		}
 
-			// Find new replicas that don't have the file
-			blocks, err := c.storage.GetFileBlocks(file.FileID)
-			if err != nil {
-				log.Printf("[RE-REPLICATION] Error getting blocks for %s: %v", file.FileName, err)
+		// Get all blocks for this file
+		blocks, err := c.storage.GetFileBlocks(file.FileID)
+		if err != nil {
+			log.Printf("[RE-REPLICATION] Error getting blocks for %s: %v", file.FileName, err)
+			continue
+		}
+
+		log.Printf("[RE-REPLICATION] Re-replicating file %s to new replicas", file.FileName)
+
+		// Send to all current replicas (they'll handle deduplication)
+		// But especially important for NEW replicas that joined the ring
+		for _, replica := range currentReplicas {
+			replicaID := member.HashInfo(replica)
+
+			// Skip ourselves
+			if replicaID == c.myNodeID {
 				continue
 			}
 
-			// Send all blocks to all replicas (they'll deduplicate)
+			// Send all blocks
 			for _, block := range blocks {
-				c.sendToReplicas(replicas, block)
+				err := c.rpcClient.CallWriteBlock(replica.Hostname, RPCPort, block)
+				if err != nil {
+					log.Printf("[RE-REPLICATION] Failed to send block to %s: %v", replica.Hostname, err)
+				} else {
+					log.Printf("[RE-REPLICATION] Sent block %s to %s", block.BlockID, replica.Hostname)
+				}
 			}
-
-			log.Printf("[RE-REPLICATION] Re-replicated file %s to %d replicas", file.FileName, len(replicas))
 		}
+
+		log.Printf("[RE-REPLICATION] Re-replicated file %s to %d replicas", file.FileName, len(currentReplicas))
 	}
 }
 
