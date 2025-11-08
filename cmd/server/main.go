@@ -649,7 +649,7 @@ func (s *Server) startFailureDetectorLoop(waitGroup *sync.WaitGroup) {
 					go s.coordinator.HandleFailure(nodeID)
 				}
 			}
-		}""
+		}
 	}
 }
 
