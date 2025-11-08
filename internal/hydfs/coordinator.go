@@ -345,7 +345,7 @@ func (c *Coordinator) Ls(hydfsFilename string) string {
 	fileID := ring.HashFilename(hydfsFilename)
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 
-	result := "File Info:\n"
+	result := "File Info:\n---------------\n"
 
 	result += fmt.Sprintf("File: %s\n", hydfsFilename)
 	result += fmt.Sprintf("FileID: %d\n", fileID)
