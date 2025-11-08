@@ -727,7 +727,7 @@ func main() {
 
 	// create HyDFS components
 	myRing := ring.NewRing(&membership)
-	hydfsPath := fmt.Sprintf("/tmp/hydfs_%d", serverPort)
+	hydfsPath := "g78-mp3/tmp"
 
 	// Check if this is a rejoin - if so, clean up old files
 	if hydfs.IsRejoin(hydfsPath) {

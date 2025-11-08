@@ -1,6 +1,10 @@
 # Ignore build artifacts
 bin/
 
+# Ignore temporary files
+tmp/*
+!tmp/.gitkeep
+
 # Ignore OS files
 .DS_Store
 

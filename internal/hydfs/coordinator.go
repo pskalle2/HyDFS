@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -115,18 +114,17 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 
 // Get fetches a file from HyDFS
 func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) error {
-	log.Printf("[GET] Starting: hydfs=%s, local=%s, client=%d", hydfsFilename, localPath, clientID)
-
-	// Get absolute path for better logging
-	absPath, err := os.Getwd()
-	if err != nil {
-		log.Printf("[GET] Warning: couldn't get working directory: %v", err)
-	} else {
-		log.Printf("[GET] Current working directory: %s", absPath)
-		if !strings.HasPrefix(localPath, "/") {
-			log.Printf("[GET] Will write to relative path: %s/%s", absPath, localPath)
-		}
+	// Always store files in tmp directory
+	tmpDir := "tmp"
+	if err := os.MkdirAll(tmpDir, 0755); err != nil {
+		return fmt.Errorf("failed to create tmp directory: %v", err)
 	}
+
+	// Use only the base filename, ignore any directory path provided
+	baseFilename := filepath.Base(localPath)
+	actualPath := filepath.Join(tmpDir, baseFilename)
+
+	log.Printf("[GET] Starting: hydfs=%s, storing to=%s, client=%d", hydfsFilename, actualPath, clientID)
 
 	fileID := ring.HashFilename(hydfsFilename)
 	log.Printf("[GET] Computed FileID: %d", fileID)
@@ -189,34 +187,23 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 	}
 	log.Printf("[GET] Total data size: %d bytes", len(allData))
 
-	// Create directory if needed
-	dir := filepath.Dir(localPath)
-	if dir != "." && dir != "" {
-		log.Printf("[GET] Creating directory: %s", dir)
-		err := os.MkdirAll(dir, 0755)
-		if err != nil {
-			log.Printf("[GET] Failed to create directory: %v", err)
-			return fmt.Errorf("failed to create directory: %v", err)
-		}
-	}
-
-	// Write to local file
-	log.Printf("[GET] Writing %d bytes to %s", len(allData), localPath)
-	err = ioutil.WriteFile(localPath, allData, 0644)
+	// Write to local file in tmp directory
+	log.Printf("[GET] Writing %d bytes to %s", len(allData), actualPath)
+	err := ioutil.WriteFile(actualPath, allData, 0644)
 	if err != nil {
 		log.Printf("[GET] Failed to write file: %v", err)
 		return fmt.Errorf("failed to write local file: %v", err)
 	}
 
 	// Verify file was written
-	if fileInfo, err := os.Stat(localPath); err == nil {
-		log.Printf("[GET] File successfully written: %s (size: %d bytes)", localPath, fileInfo.Size())
+	if fileInfo, err := os.Stat(actualPath); err == nil {
+		log.Printf("[GET] File successfully written: %s (size: %d bytes)", actualPath, fileInfo.Size())
 	} else {
 		log.Printf("[GET] Warning: couldn't stat file after writing: %v", err)
 	}
 
 	log.Printf("[GET] Completed: hydfs=%s, size=%d bytes", hydfsFilename, len(allData))
-	fmt.Printf("File fetched successfully: %d bytes written to %s\n", len(allData), localPath)
+	fmt.Printf("File fetched successfully: %d bytes written to %s\n", len(allData), actualPath)
 
 	return nil
 }
