@@ -52,19 +52,16 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 		localPath = fmt.Sprintf("kaggle_data_/business_%d.txt", num)
 	}
 
-	fmt.Println("[CREATE] Starting:", localPath, hydfsFilename, clientID)
+	c.writeDebug(fmt.Sprintf("Ring State:\n%s", c.ring.PrintRing()))
 
 	// Compute file ID
 	fileID := ring.HashFilename(hydfsFilename)
 
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
-	fmt.Println("[CREATE] Ring state:", c.ring.PrintRing())
-	fmt.Println("[CREATE] My node ID:", c.myNodeID)
-
 	if len(replicas) == 0 {
-		fmt.Println("[CREATE] Error: No replicas found in ring")
-		return fmt.Errorf("no replicas available")
+		ringState := c.ring.PrintRing()
+		return fmt.Errorf("no replicas available. Ring state: \n%s", ringState)
 	}
 
 	// Add more detailed replica logging
@@ -122,7 +119,8 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 	}
 
 	if len(successReplicas) == 0 {
-		return fmt.Errorf("failed to replicate to any node")
+		return fmt.Errorf("replication failed. Attempted replicas: %v, Ring state: \n%s",
+			replicas, c.ring.PrintRing())
 	}
 
 	log.Printf("[CREATE] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
@@ -572,4 +570,9 @@ func IsRejoin(basePath string) bool {
 	}
 
 	return len(files) > 0
+}
+
+func (c *Coordinator) writeDebug(message string) error {
+	debugFile := "debug.log"
+	return os.WriteFile(debugFile, []byte(message+"\n"), 0644)
 }
