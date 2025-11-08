@@ -52,7 +52,7 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 		localPath = fmt.Sprintf("kaggle_data_/business_%d.txt", num)
 	}
 
-	c.writeDebug(fmt.Sprintf("Ring State:\n%s", c.ring.PrintRing()))
+	log.Printf("[CREATE] Starting: local=%s, hydfs=%s, client=%d", localPath, hydfsFilename, clientID)
 
 	// Compute file ID
 	fileID := ring.HashFilename(hydfsFilename)
@@ -60,14 +60,7 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 	if len(replicas) == 0 {
-		ringState := c.ring.PrintRing()
-		return fmt.Errorf("no replicas available. Ring state: \n%s", ringState)
-	}
-
-	// Add more detailed replica logging
-	fmt.Println("[CREATE] Found replicas:")
-	for i, replica := range replicas {
-		fmt.Printf("  Replica %d: %+v\n", i, replica)
+		return fmt.Errorf("no replicas available")
 	}
 
 	// Check if file already exists on any replica
@@ -97,18 +90,8 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 		Size:      int64(len(data)),
 	}
 
-	// Add debug logging for block creation
-	log.Printf("[CREATE] Created block: ID=%s, Size=%d bytes", block.BlockID, block.Size)
-
 	// Send to all replicas in parallel
 	errors := c.sendToReplicas(replicas, block)
-
-	// Add debug logging for replication errors
-	for i, err := range errors {
-		if err != nil {
-			log.Printf("[CREATE] Replication failed to %s: %v", replicas[i].Hostname, err)
-		}
-	}
 
 	// Print results
 	successReplicas := []string{}
@@ -119,8 +102,7 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 	}
 
 	if len(successReplicas) == 0 {
-		return fmt.Errorf("replication failed. Attempted replicas: %v, Ring state: \n%s",
-			replicas, c.ring.PrintRing())
+		return fmt.Errorf("failed to replicate to any node")
 	}
 
 	log.Printf("[CREATE] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
@@ -443,38 +425,22 @@ func (c *Coordinator) ListStore() error {
 
 // sendToReplicas sends a block to multiple replicas in parallel
 func (c *Coordinator) sendToReplicas(replicas []member.Info, block *Block) []error {
-    errors := make([]error, len(replicas))
-    var wg sync.WaitGroup
-    
-    for i, replica := range replicas {
-        wg.Add(1)
-        go func(idx int, rep member.Info) {
-            defer wg.Done()
-            
-            // Check if this is the local node
-            if member.HashInfo(rep) == c.myNodeID {
-                // Write directly to local storage
-                err := c.storage.WriteBlock(block)
-                if err != nil {
-                    errors[idx] = err
-                }
-                return
-            }
-            
-            // Otherwise use RPC
-            for retries := 0; retries < 3; retries++ {
-                err := c.rpcClient.CallWriteBlock(rep.Hostname, RPCPort, block)
-                if err == nil {
-                    return
-                }
-                errors[idx] = err
-                time.Sleep(time.Millisecond * 100)
-            }
-        }(i, replica)
-    }
-    
-    wg.Wait()
-    return errors
+	errors := make([]error, len(replicas))
+	var wg sync.WaitGroup
+
+	for i, replica := range replicas {
+		wg.Add(1)
+		go func(idx int, rep member.Info) {
+			defer wg.Done()
+			errors[idx] = c.rpcClient.CallWriteBlock(rep.Hostname, RPCPort, block)
+			if errors[idx] != nil {
+				log.Printf("[COORDINATOR] Failed to send to %s: %v", rep.Hostname, errors[idx])
+			}
+		}(i, replica)
+	}
+
+	wg.Wait()
+	return errors
 }
 
 // CleanupRejoin cleans up all files when node rejoins
@@ -581,9 +547,4 @@ func IsRejoin(basePath string) bool {
 	}
 
 	return len(files) > 0
-}
-
-func (c *Coordinator) writeDebug(message string) error {
-	debugFile := "debug.log"
-	return os.WriteFile(debugFile, []byte(message+"\n"), 0644)
 }
