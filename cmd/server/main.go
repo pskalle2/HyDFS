@@ -15,6 +15,7 @@ import (
 	"net/rpc"
 	"os"
 	"os/signal"
+
 	// "strconv"
 	"strings"
 	"sync"
@@ -653,6 +654,16 @@ func (s *Server) Work() {
 	waitGroup.Wait()
 }
 
+const (
+	CONNECTION_TIMEOUT = 1 * time.Second
+	CALL_TIMEOUT       = 1 * time.Second
+	SERVER_RPC_PORT    = 12346 // Changed from 12345 to match CLI port
+	SERVER_BINARY_PATH = "./bin/server"
+)
+
+const HyDFSRPCPort = 12345
+const CLIRPCPort = 12346
+
 func main() {
 	// handle syscall SIGTERM
 	c := make(chan os.Signal, 1)
@@ -664,7 +675,6 @@ func main() {
 	}()
 
 	// some default parameters
-	cliPort := 12345
 	serverPort := utils.DEFAULT_PORT
 	Tround := time.Second / 10
 	Tsuspect := Tround * 10
@@ -760,22 +770,32 @@ func main() {
 		coordinator:   myCoordinator,
 	}
 
-	// register rpc server for CLI function
+	// Register and start CLI RPC service
 	rpc.Register(&myServer)
-
-	// register HyDFS RPC service
-	hydfsService := hydfs.NewHyDFSService(myStorage)
-	rpc.Register(hydfsService)
-
-	tcpListener, err := net.Listen("tcp", fmt.Sprintf(":%d", cliPort))
+	cliListener, err := net.Listen("tcp", fmt.Sprintf(":%d", CLIRPCPort))
 	if err != nil {
-		log.Fatalf("TCP Listen failed: %s", err.Error())
+		log.Fatalf("CLI TCP Listen failed: %s", err.Error())
 	}
-	defer tcpListener.Close()
+	defer cliListener.Close()
 	go func() {
-		log.Printf("TCP RPC service listening on port %d", cliPort)
-		rpc.Accept(tcpListener)
+		log.Printf("CLI RPC service listening on port %d", CLIRPCPort)
+		rpc.Accept(cliListener)
 	}()
+
+	// Register and start HyDFS RPC service
+	hydfsService := hydfs.NewHyDFSService(myStorage)
+	rpc.RegisterName("HyDFSService", hydfsService)
+	hydfsListener, err := net.Listen("tcp", fmt.Sprintf(":%d", HyDFSRPCPort))
+	if err != nil {
+		log.Fatalf("HyDFS TCP Listen failed: %s", err.Error())
+	}
+	defer hydfsListener.Close()
+	go func() {
+		log.Printf("HyDFS RPC service listening on port %d", HyDFSRPCPort)
+		rpc.Accept(hydfsListener)
+	}()
+
+	log.Printf("Server started: CLI on port %d, HyDFS on port %d", CLIRPCPort, HyDFSRPCPort)
 
 	myServer.Work()
 }
