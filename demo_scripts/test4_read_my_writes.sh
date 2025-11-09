@@ -1,63 +1,108 @@
 #!/bin/bash
-# Test 4: Read-my-writes and client append ordering
-# Usage: ./test4_read_my_writes.sh <vm_number> <file1> <file2> <hydfs_name>
-# Example: ./test4_read_my_writes.sh 3 business_10 business_11 test_append_file
+# Test 4: Read-my-writes and client append ordering using tmux send-keys
+# Usage: ./test4_read_my_writes.sh
+# Prerequisites: interactive_dashboard.sh must be running
 
-if [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ] || [ -z "$4" ]; then
-    echo "Usage: $0 <vm_number> <file1> <file2> <hydfs_name>"
-    echo "Example: $0 3 business_10 business_11 test_append_file"
+SESSION_NAME="interactive_dashboard"
+
+# Check if the tmux session exists
+if ! tmux has-session -t $SESSION_NAME 2>/dev/null; then
+    echo "Error: Tmux session '$SESSION_NAME' not found."
+    echo "Please run ./interactive_dashboard.sh first."
     exit 1
 fi
 
-VM_NUM=$1
-FILE1=$2
-FILE2=$3
-HYDFS_NAME=$4
-VM_NAME="fa25-cs425-780${VM_NUM}.cs.illinois.edu"
-
 echo "==================================="
 echo "Test 4: Read-My-Writes & Append Ordering"
-echo "VM: VM${VM_NUM}"
-echo "Files to append: ${FILE1}, ${FILE2}"
-echo "HyDFS file: ${HYDFS_NAME}"
 echo "==================================="
+echo ""
+
+# Ask for VM number
+read -p "Enter VM number (1-10): " VM_NUM
+
+# Validate VM number
+if [ "$VM_NUM" -lt 1 ] || [ "$VM_NUM" -gt 10 ]; then
+    echo "Error: VM number must be between 1 and 10"
+    exit 1
+fi
+
+# Calculate pane index (VM 1 = pane 0, VM 2 = pane 1, etc.)
+PANE_INDEX=$((VM_NUM - 1))
+
+# Ask for HyDFS filename
+read -p "Enter HyDFS filename (e.g., 'test_append_file'): " HYDFS_NAME
+
+# Validate input
+if [ -z "$HYDFS_NAME" ]; then
+    echo "Error: HyDFS filename cannot be empty."
+    exit 1
+fi
+
+# Ask for two file numbers
+read -p "Enter two file numbers to append (e.g., '10 11'): " FILE_INPUT
+
+# Parse input
+FILE_NUM_K=$(echo $FILE_INPUT | awk '{print $1}')
+FILE_NUM_J=$(echo $FILE_INPUT | awk '{print $2}')
+
+# Validate input
+if [ -z "$FILE_NUM_K" ] || [ -z "$FILE_NUM_J" ]; then
+    echo "Error: Please provide two file numbers."
+    echo "Example: 10 11"
+    exit 1
+fi
 
 echo ""
-echo "Step 1: Creating initial HyDFS file (empty or with initial content)..."
-ssh $VM_NAME "cd ~/g78-mp3 && echo 'create ~/kaggle_data/business_1 ${HYDFS_NAME}' | ./bin/client"
-sleep 2
-
+echo "Targeting VM${VM_NUM} (pane ${PANE_INDEX})"
 echo ""
-echo "Step 2: Appending ${FILE1} to ${HYDFS_NAME}..."
-ssh $VM_NAME "cd ~/g78-mp3 && echo 'append ~/kaggle_data/${FILE1} ${HYDFS_NAME}' | ./bin/client"
-sleep 2
 
-echo ""
-echo "Step 3: Appending ${FILE2} to ${HYDFS_NAME} (immediately after first append)..."
-ssh $VM_NAME "cd ~/g78-mp3 && echo 'append ~/kaggle_data/${FILE2} ${HYDFS_NAME}' | ./bin/client"
-sleep 2
+# Construct first append command
+CMD1="append kaggle_data_/business_${FILE_NUM_K}.txt ${HYDFS_NAME}"
+echo "Step 1: Sending first append command: $CMD1"
+tmux send-keys -t "${SESSION_NAME}:0.${PANE_INDEX}" "$CMD1" C-m
 
-echo ""
-echo "Step 4: Getting file from same VM (testing read-my-writes)..."
-ssh $VM_NAME "cd ~/g78-mp3 && echo 'get ${HYDFS_NAME} /tmp/test_read_my_writes' | ./bin/client"
-sleep 2
+echo "Waiting 3 seconds for first append to complete..."
+sleep 3
 
+# Construct second append command
+CMD2="append kaggle_data_/business_${FILE_NUM_J}.txt ${HYDFS_NAME}"
 echo ""
-echo "Step 5: Checking if both appends are present..."
-echo "Searching for content from ${FILE1}..."
-ssh $VM_NAME "grep -i 'business' /tmp/test_read_my_writes | head -5 && echo 'Found content from ${FILE1}!'"
+echo "Step 2: Sending second append command: $CMD2"
+tmux send-keys -t "${SESSION_NAME}:0.${PANE_INDEX}" "$CMD2" C-m
 
-echo ""
-echo "Searching for content from ${FILE2}..."
-ssh $VM_NAME "grep -i 'business' /tmp/test_read_my_writes | tail -5 && echo 'Found content from ${FILE2}!'"
+echo "Waiting 3 seconds for second append to complete..."
+sleep 3
 
+# Ask for local filename to create
 echo ""
-echo "Step 6: Verifying append order (FILE1 should come before FILE2)..."
-echo "File size and structure:"
-ssh $VM_NAME "wc -l /tmp/test_read_my_writes"
+read -p "Enter local filename to create (e.g., 'fetched_appends'): " LOCAL_FILE
+
+# Validate input
+if [ -z "$LOCAL_FILE" ]; then
+    echo "Error: Local filename cannot be empty."
+    exit 1
+fi
+
+# Construct get command
+CMD3="get ${HYDFS_NAME} ${LOCAL_FILE}"
+echo ""
+echo "Step 3: Sending get command to verify read-my-writes: $CMD3"
+tmux send-keys -t "${SESSION_NAME}:0.${PANE_INDEX}" "$CMD3" C-m
+
+echo "Waiting 3 seconds for get to complete..."
+sleep 3
 
 echo ""
 echo "==================================="
 echo "Test 4 Complete"
-echo "Verify manually that content appears in correct order"
 echo "==================================="
+echo ""
+echo "Commands sent to VM${VM_NUM}:"
+echo "  1. append kaggle_data_/business_${FILE_NUM_K}.txt ${HYDFS_NAME}"
+echo "  2. append kaggle_data_/business_${FILE_NUM_J}.txt ${HYDFS_NAME}"
+echo "  3. get ${HYDFS_NAME} ${LOCAL_FILE}"
+echo ""
+echo "You can switch to the tmux session to see the results:"
+echo "  tmux attach -t $SESSION_NAME"
+echo ""
+echo "To verify the file was fetched correctly, check ${LOCAL_FILE} in the VM"

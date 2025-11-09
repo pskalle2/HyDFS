@@ -1,60 +1,68 @@
 #!/bin/bash
-# Test 3: Fail 2 VMs and verify re-replication
-# Usage: ./test3_failure_rereplicate.sh <file_number> <vm1_to_fail> <vm2_to_fail>
-# Example: ./test3_failure_rereplicate.sh 3 2 4
+# Test 3: Fail 2 VMs and verify re-replication using tmux send-keys
+# Usage: ./test3_failure_rereplicate.sh
+# Prerequisites: interactive_dashboard.sh must be running
 
-if [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then
-    echo "Usage: $0 <file_number> <vm1_to_fail> <vm2_to_fail>"
-    echo "Example: $0 3 2 4 (fails VM2 and VM4 for business_3)"
+SESSION_NAME="interactive_dashboard"
+
+# Check if the tmux session exists
+if ! tmux has-session -t $SESSION_NAME 2>/dev/null; then
+    echo "Error: Tmux session '$SESSION_NAME' not found."
+    echo "Please run ./interactive_dashboard.sh first."
     exit 1
 fi
 
-FILE_NUM=$1
-VM1=$2
-VM2=$3
-FILE_NAME="business_${FILE_NUM}"
-HYDFS_NAME="hydfs_${FILE_NAME}"
-VM1_NAME="fa25-cs425-780${VM1}.cs.illinois.edu"
-VM2_NAME="fa25-cs425-780${VM2}.cs.illinois.edu"
+echo "==================================="
+echo "Test 3: Fail 2 VMs"
+echo "==================================="
+echo ""
 
-echo "==================================="
-echo "Test 3: Post-Failure Re-replication"
-echo "File: ${FILE_NAME}"
-echo "Failing VMs: VM${VM1}, VM${VM2}"
-echo "==================================="
+# Ask for two VM numbers
+read -p "Enter two VM numbers to fail (e.g., '3 8'): " VM_INPUT
+
+# Parse input
+VM1=$(echo $VM_INPUT | awk '{print $1}')
+VM2=$(echo $VM_INPUT | awk '{print $2}')
+
+# Validate input
+if [ -z "$VM1" ] || [ -z "$VM2" ]; then
+    echo "Error: Please provide two VM numbers."
+    echo "Example: 3 8"
+    exit 1
+fi
+
+# Validate VM numbers
+if [ "$VM1" -lt 1 ] || [ "$VM1" -gt 10 ] || [ "$VM2" -lt 1 ] || [ "$VM2" -gt 10 ]; then
+    echo "Error: VM numbers must be between 1 and 10"
+    exit 1
+fi
+
+# Calculate pane indices (VM 1 = pane 0, VM 2 = pane 1, etc.)
+PANE1=$((VM1 - 1))
+PANE2=$((VM2 - 1))
 
 echo ""
-echo "Step 1: Showing replicas BEFORE failure..."
-ssh fa25-cs425-7801.cs.illinois.edu "cd ~/g78-mp3 && echo 'ls ${HYDFS_NAME}' | ./bin/client"
+echo "Failing VM${VM1}..."
+# Send fail command to first VM
+tmux send-keys -t "${SESSION_NAME}:0.${PANE1}" "fail" C-m
 
-echo ""
-echo "Step 2: Failing VM${VM1}..."
-ssh $VM1_NAME "cd ~/g78-mp3 && echo 'fail' | ./bin/client"
+echo "Waiting 2 seconds..."
 sleep 2
 
 echo ""
-echo "Step 3: Failing VM${VM2}..."
-ssh $VM2_NAME "cd ~/g78-mp3 && echo 'fail' | ./bin/client"
-sleep 2
+echo "Failing VM${VM2}..."
+# Send fail command to second VM
+tmux send-keys -t "${SESSION_NAME}:0.${PANE2}" "fail" C-m
 
 echo ""
-echo "Step 4: Waiting for failure detection and re-replication (15 seconds)..."
-sleep 15
-
-echo ""
-echo "Step 5: Showing replicas AFTER failure and re-replication..."
-ssh fa25-cs425-7801.cs.illinois.edu "cd ~/g78-mp3 && echo 'ls ${HYDFS_NAME}' | ./bin/client"
-
-echo ""
-echo "Step 6: Showing updated ring membership..."
-ssh fa25-cs425-7801.cs.illinois.edu "cd ~/g78-mp3 && echo 'list_mem_ids' | ./bin/client"
-
-echo ""
-echo "Step 7: Verifying file is on correct replicas with liststore..."
-ssh fa25-cs425-7801.cs.illinois.edu "cd ~/g78-mp3 && echo 'liststore' | ./bin/client"
-
+echo "Both VMs have been sent the fail command."
 echo ""
 echo "==================================="
 echo "Test 3 Complete"
-echo "NOTE: You may need to restart failed VMs for next tests"
 echo "==================================="
+echo ""
+echo "You can switch to the tmux session to see the results:"
+echo "  tmux attach -t $SESSION_NAME"
+echo ""
+echo "NOTE: Wait 15+ seconds for failure detection and re-replication"
+echo "Then you can verify with 'ls <filename>' and 'liststore' commands"

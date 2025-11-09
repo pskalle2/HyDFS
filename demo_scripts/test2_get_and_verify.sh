@@ -1,48 +1,66 @@
 #!/bin/bash
-# Test 2: Get file and verify correct replicas on ring
-# Usage: ./test2_get_and_verify.sh <file_number> <reader_vm>
-# Example: ./test2_get_and_verify.sh 3 5
+# Test 2: Get file and verify using tmux send-keys to interactive dashboard
+# Usage: ./test2_get_and_verify.sh
+# Prerequisites: interactive_dashboard.sh must be running
 
-if [ -z "$1" ] || [ -z "$2" ]; then
-    echo "Usage: $0 <file_number> <reader_vm>"
-    echo "Example: $0 3 5 (gets business_3 from VM5)"
+SESSION_NAME="interactive_dashboard"
+
+# Check if the tmux session exists
+if ! tmux has-session -t $SESSION_NAME 2>/dev/null; then
+    echo "Error: Tmux session '$SESSION_NAME' not found."
+    echo "Please run ./interactive_dashboard.sh first."
     exit 1
 fi
 
-FILE_NUM=$1
-READER_VM=$2
-FILE_NAME="business_${FILE_NUM}"
-HYDFS_NAME="hydfs_${FILE_NAME}"
-READER_VM_NAME="fa25-cs425-780${READER_VM}.cs.illinois.edu"
-
 echo "==================================="
 echo "Test 2: Get and Verify"
-echo "File: ${FILE_NAME}"
-echo "Reader VM: VM${READER_VM}"
 echo "==================================="
+echo ""
+
+# Ask for the HyDFS file to get
+read -p "Enter HyDFS filename to get (e.g., 'hydfs_business_1'): " HYDFS_FILE
+
+# Validate input
+if [ -z "$HYDFS_FILE" ]; then
+    echo "Error: HyDFS filename cannot be empty."
+    exit 1
+fi
+
+# Ask for the local file to create
+read -p "Enter local filename to create (e.g., 'fetched_business_1'): " LOCAL_FILE
+
+# Validate input
+if [ -z "$LOCAL_FILE" ]; then
+    echo "Error: Local filename cannot be empty."
+    exit 1
+fi
+
+# Ask for VM number
+read -p "Enter reader VM number (1-10): " VM_NUM
+
+# Validate VM number
+if [ "$VM_NUM" -lt 1 ] || [ "$VM_NUM" -gt 10 ]; then
+    echo "Error: VM number must be between 1 and 10"
+    exit 1
+fi
+
+# Calculate pane index (VM 1 = pane 0, VM 2 = pane 1, etc.)
+PANE_INDEX=$((VM_NUM - 1))
+
+# Construct the get command
+CMD="get ${HYDFS_FILE} ${LOCAL_FILE}"
 
 echo ""
-echo "Step 1: Getting file from HyDFS..."
-ssh $READER_VM_NAME "cd ~/g78-mp3 && echo 'get ${HYDFS_NAME} /tmp/fetched_${FILE_NAME}' | ./bin/client"
-sleep 2
+echo "Sending command to VM${VM_NUM}: $CMD"
 
-echo ""
-echo "Step 2: Verifying file content with diff..."
-ssh $READER_VM_NAME "diff ~/kaggle_data/${FILE_NAME} /tmp/fetched_${FILE_NAME} && echo 'Files are IDENTICAL!' || echo 'Files DIFFER!'"
+# Send the command to the tmux pane
+tmux send-keys -t "${SESSION_NAME}:0.${PANE_INDEX}" "$CMD" C-m
 
-echo ""
-echo "Step 3: Checking file replicas on ring..."
-ssh $READER_VM_NAME "cd ~/g78-mp3 && echo 'ls ${HYDFS_NAME}' | ./bin/client"
-
-echo ""
-echo "Step 4: Showing ring membership..."
-ssh $READER_VM_NAME "cd ~/g78-mp3 && echo 'list_mem_ids' | ./bin/client"
-
-echo ""
-echo "Step 5: Checking liststore on a replica (VM1)..."
-ssh fa25-cs425-7801.cs.illinois.edu "cd ~/g78-mp3 && echo 'liststore' | ./bin/client"
-
+echo "Command sent! Check the tmux session to see the result."
 echo ""
 echo "==================================="
 echo "Test 2 Complete"
 echo "==================================="
+echo ""
+echo "You can switch to the tmux session to see the results:"
+echo "  tmux attach -t $SESSION_NAME"
