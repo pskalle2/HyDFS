@@ -230,19 +230,40 @@ func (s *Server) CLI(args Args, reply *string) error {
 			*reply = "GetFromReplica completed successfully"
 		}
 	case "multiappend":
-		// Format: multiappend <HyDFSfilename> <VM1> <VM2> ... <localfile1> <localfile2> ...
-		// This is simplified - for real demo, you'd parse more carefully
-		if len(cmdFields) < 4 {
-			*reply = "Usage: multiappend <HyDFSfilename> <VM1,VM2,...> <localfile1,localfile2,...>"
+		// Format: multiappend <HyDFSfilename> <VM1> <VM2> ... <VMj> <localfile1> <localfile2> ... <localfilej>
+		// Example: multiappend test.txt fa24-cs425-7801.cs.illinois.edu fa24-cs425-7802.cs.illinois.edu fileA.txt fileB.txt
+		if len(cmdFields) < 5 || (len(cmdFields)-1)%2 != 0 {
+			*reply = "Usage: multiappend <HyDFSfilename> <VM1> <VM2> ... <VMj> <localfile1> <localfile2> ... <localfilej>\n" +
+				"Example: multiappend test.txt VM1 VM2 fileA.txt fileB.txt"
 			return nil
 		}
-		*reply = "MultiAppend: Use individual append commands from each VM for demo"
+
+		hydfsFilename := cmdFields[1]
+		// Split remaining args into VMs and local files
+		remainingArgs := cmdFields[2:]
+		numPairs := len(remainingArgs) / 2
+
+		vms := remainingArgs[:numPairs]
+		localFiles := remainingArgs[numPairs:]
+
+		// Create unique client IDs for each VM's append
+		clientIDs := make([]uint64, numPairs)
+		for i := 0; i < numPairs; i++ {
+			clientIDs[i] = s.Id + uint64(i+1000+i) // Different client ID for each VM
+		}
+
+		err := s.coordinator.MultiAppend(hydfsFilename, vms, localFiles, clientIDs)
+		if err != nil {
+			*reply = fmt.Sprintf("MultiAppend failed: %v", err)
+		} else {
+			*reply = fmt.Sprintf("MultiAppend completed: %d files appended concurrently to %s from %d VMs", len(localFiles), hydfsFilename, len(vms))
+		}
 	default:
 		// Check for switch command with parameters
 		if len(args.Command) > 6 && args.Command[:6] == "switch" {
 			*reply = s.handleSwitchCommand(args.Command)
 		} else {
-			*reply = "Unknown command. Available commands: list_mem, list_mem_ids, status, leave, create, get, append, merge, ls, liststore, getfromreplica"
+			*reply = "Unknown command. Available commands: list_mem, list_mem_ids, status, leave, create, get, append, merge, ls, liststore, getfromreplica, multiappend"
 		}
 	}
 	return nil
