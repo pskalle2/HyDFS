@@ -434,13 +434,17 @@ func (c *Coordinator) GetFromReplica(vmAddress string, hydfsFilename, localPath 
 	}
 
 	// Write to local file
-	err = ioutil.WriteFile(localPath, allData, 0644)
+	tmpDir := "tmp"
+	baseFilename := filepath.Base(localPath)
+	actualPath := filepath.Join(tmpDir, baseFilename)
+
+	err = ioutil.WriteFile(actualPath, allData, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to write local file: %v", err)
 	}
 
 	log.Printf("[GET_FROM_REPLICA] Completed: size=%d bytes", len(allData))
-	fmt.Printf("File fetched from replica: %d bytes written to %s\n", len(allData), localPath)
+	fmt.Printf("File fetched from replica: %d bytes written to %s\n", len(allData), actualPath)
 
 	return nil
 }
