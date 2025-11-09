@@ -17,7 +17,7 @@ import (
 const (
 	CONNECTION_TIMEOUT = 1 * time.Second
 	CALL_TIMEOUT       = 1 * time.Second
-	SERVER_RPC_PORT    = 12345 // This is hardcoded in the server/main.go
+	SERVER_RPC_PORT    = 12345          // This is hardcoded in the server/main.go
 	SERVER_BINARY_PATH = "./bin/server" // Matches the build script
 )
 
@@ -111,6 +111,31 @@ func handleRPC(line string, commandFields []string) {
 	// --- Begin parsing logic (adapted from original client main) ---
 	args := Args{}
 	command := commandFields[0]
+
+	// Special handling for append to show progress
+	if command == "append" {
+		if len(commandFields) >= 3 {
+			fmt.Printf("\n[APPEND] Starting append operation...\n")
+			fmt.Printf("  Local file: %s\n", commandFields[1])
+			fmt.Printf("  HyDFS file: %s\n", commandFields[2])
+			fmt.Printf("  Appending...\n")
+
+			args.Command = line
+			args.Rate = 0.0
+
+			result := new(string)
+			CallWithTimeout(SERVER_RPC_PORT, args, result)
+
+			// Print completion based on result
+			if strings.Contains(*result, "failed") || strings.Contains(*result, "Failed") {
+				fmt.Printf("\n[APPEND] Failed\n")
+			} else {
+				fmt.Printf("\n[APPEND] Completed successfully!\n")
+			}
+			fmt.Println(*result) // Print the server's detailed response
+			return
+		}
+	}
 
 	if command == "set_drop_rate" && len(commandFields) >= 2 {
 		rate, err := strconv.ParseFloat(commandFields[1], 64)

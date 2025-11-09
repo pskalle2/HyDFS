@@ -6,6 +6,8 @@ import (
 	"g78-mp3/internal/ring"
 	"io/ioutil"
 	"log"
+	"net"
+	"net/rpc"
 	"os"
 	"path/filepath"
 	"sort"
@@ -588,19 +590,52 @@ func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles
 	initiationMsg += "Starting concurrent appends...\n"
 	initiationMsg += "=============================\n"
 
-	// For simplicity, we'll just call Append sequentially from this coordinator
-	// In a real implementation, you'd use SSH or RPC to trigger appends on remote VMs
+	// Print initiation message immediately
+	fmt.Print(initiationMsg)
+
+	// Trigger appends on remote VMs concurrently via RPC
 	var wg sync.WaitGroup
 	errors := make([]error, len(vms))
+	results := make([]string, len(vms))
 
 	for i := range vms {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			// This is a simplified version - in real demo, you'd SSH to the VM
-			// For now, we'll just do local appends with different client IDs
-			_, err := c.Append(localFiles[idx], hydfsFilename, clientIDs[idx])
-			errors[idx] = err
+
+			// Build the append command for the remote VM
+			appendCmd := fmt.Sprintf("append %s %s", localFiles[idx], hydfsFilename)
+
+			// Make RPC call to the remote VM's server
+			conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", vms[idx], RPCPort), 5*time.Second)
+			if err != nil {
+				errors[idx] = fmt.Errorf("failed to connect to %s: %v", vms[idx], err)
+				log.Printf("[MULTIAPPEND] Failed to connect to %s: %v", vms[idx], err)
+				return
+			}
+			defer conn.Close()
+
+			client := rpc.NewClient(conn)
+
+			// Create args for the remote server's CLI method
+			type Args struct {
+				Command string
+				Rate    float64
+			}
+			args := Args{
+				Command: appendCmd,
+				Rate:    0.0,
+			}
+
+			var reply string
+			err = client.Call("Server.CLI", args, &reply)
+			if err != nil {
+				errors[idx] = fmt.Errorf("RPC call to %s failed: %v", vms[idx], err)
+				log.Printf("[MULTIAPPEND] RPC call to %s failed: %v", vms[idx], err)
+			} else {
+				results[idx] = reply
+				log.Printf("[MULTIAPPEND] Successfully triggered append on %s", vms[idx])
+			}
 		}(i)
 	}
 
@@ -622,19 +657,27 @@ func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles
 	completionMsg += fmt.Sprintf("Total appends attempted: %d\n", len(vms))
 	completionMsg += fmt.Sprintf("Successful appends: %d\n", successCount)
 	completionMsg += fmt.Sprintf("Failed appends: %d\n", len(vms)-successCount)
+
+	// Show individual results
+	completionMsg += "\nResults from each VM:\n"
+	for i := range vms {
+		if errors[i] != nil {
+			completionMsg += fmt.Sprintf("  %s: ✗ FAILED - %v\n", vms[i], errors[i])
+		} else {
+			completionMsg += fmt.Sprintf("  %s: ✓ SUCCESS\n", vms[i])
+		}
+	}
+
 	if successCount == len(vms) {
-		completionMsg += "Status: ✓ All appends successful\n"
+		completionMsg += "\nStatus: ✓ All appends successful\n"
 	} else if successCount > 0 {
-		completionMsg += "Status: ⚠ Partial success\n"
+		completionMsg += "\nStatus: ⚠ Partial success\n"
 	} else {
-		completionMsg += "Status: ✗ All appends failed\n"
+		completionMsg += "\nStatus: ✗ All appends failed\n"
 	}
 	completionMsg += "==================================\n"
 
-	// Combine initiation and completion messages
-	fullMsg := initiationMsg + "\n" + completionMsg
-
-	return fullMsg, nil
+	return initiationMsg + completionMsg, nil
 }
 
 // IsRejoin checks if this is a rejoin by looking for version changes
