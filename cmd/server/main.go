@@ -161,33 +161,33 @@ func (s *Server) CLI(args Args, reply *string) error {
 			*reply = "Usage: create <localfilename> <HyDFSfilename>"
 			return nil
 		}
-		err := s.coordinator.Create(cmdFields[1], cmdFields[2], s.Id)
+		msg, err := s.coordinator.Create(cmdFields[1], cmdFields[2], s.Id)
 		if err != nil {
 			*reply = fmt.Sprintf("Create failed: %v", err)
 		} else {
-			*reply = "Create completed successfully"
+			*reply = msg
 		}
 	case "get":
 		if len(cmdFields) < 3 {
 			*reply = "Usage: get <HyDFSfilename> <localfilename>"
 			return nil
 		}
-		err := s.coordinator.Get(cmdFields[1], cmdFields[2], s.Id)
+		msg, err := s.coordinator.Get(cmdFields[1], cmdFields[2], s.Id)
 		if err != nil {
 			*reply = fmt.Sprintf("Get failed: %v", err)
 		} else {
-			*reply = "Get completed successfully"
+			*reply = msg
 		}
 	case "append":
 		if len(cmdFields) < 3 {
 			*reply = "Usage: append <localfilename> <HyDFSfilename>"
 			return nil
 		}
-		err := s.coordinator.Append(cmdFields[1], cmdFields[2], s.Id)
+		msg, err := s.coordinator.Append(cmdFields[1], cmdFields[2], s.Id)
 		if err != nil {
 			*reply = fmt.Sprintf("Append failed: %v", err)
 		} else {
-			*reply = "Append completed successfully"
+			*reply = msg
 		}
 	case "merge":
 		if len(cmdFields) < 2 {
@@ -260,11 +260,11 @@ func (s *Server) CLI(args Args, reply *string) error {
 			clientIDs[i] = s.Id + uint64(i+1000+i) // Different client ID for each VM
 		}
 
-		err := s.coordinator.MultiAppend(hydfsFilename, vms, localFiles, clientIDs)
+		msg, err := s.coordinator.MultiAppend(hydfsFilename, vms, localFiles, clientIDs)
 		if err != nil {
 			*reply = fmt.Sprintf("MultiAppend failed: %v", err)
 		} else {
-			*reply = fmt.Sprintf("MultiAppend completed: %d files appended concurrently to %s from %d VMs", len(localFiles), hydfsFilename, len(vms))
+			*reply = msg
 		}
 	default:
 		// Check for switch command with parameters

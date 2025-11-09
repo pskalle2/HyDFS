@@ -46,8 +46,8 @@ func NewCoordinator(r *ring.Ring, storage *StorageManager, membership *member.Me
 	}
 }
 
-// Create creates a new file in HyDFS
-func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) error {
+// Create creates a new file in HyDFS and returns a status message
+func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) (string, error) {
 	// Convert simple number input to full kaggle file path
 	if num, err := strconv.Atoi(localPath); err == nil {
 		localPath = fmt.Sprintf("kaggle_data_/business_%d.txt", num)
@@ -61,21 +61,21 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 	if len(replicas) == 0 {
-		return fmt.Errorf("no replicas available")
+		return "", fmt.Errorf("no replicas available")
 	}
 
 	// Check if file already exists on any replica
 	for _, replica := range replicas {
 		exists, err := c.rpcClient.CallFileExists(replica.Hostname, RPCPort, fileID)
 		if err == nil && exists {
-			return fmt.Errorf("file already exists")
+			return "", fmt.Errorf("file already exists")
 		}
 	}
 
 	// Read local file
 	data, err := ioutil.ReadFile(localPath)
 	if err != nil {
-		return fmt.Errorf("failed to read local file: %v", err)
+		return "", fmt.Errorf("failed to read local file: %v", err)
 	}
 
 	// Create initial block
@@ -103,27 +103,29 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 	}
 
 	if len(successReplicas) == 0 {
-		return fmt.Errorf("failed to replicate to any node")
+		return "", fmt.Errorf("failed to replicate to any node")
 	}
 
 	log.Printf("[CREATE] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
-	fmt.Printf("\n=== CREATE COMPLETED ===\n")
-	fmt.Printf("File: %s\n", hydfsFilename)
-	fmt.Printf("Replicated to VMs:\n")
-	for _, replica := range successReplicas {
-		fmt.Printf("  - %s\n", replica)
-	}
-	fmt.Printf("========================\n\n")
 
-	return nil
+	// Build message for client terminal
+	msg := "\n=== CREATE COMPLETED ===\n"
+	msg += fmt.Sprintf("File: %s\n", hydfsFilename)
+	msg += "Replicated to VMs:\n"
+	for _, replica := range successReplicas {
+		msg += fmt.Sprintf("  - %s\n", replica)
+	}
+	msg += "========================\n"
+
+	return msg, nil
 }
 
-// Get fetches a file from HyDFS
-func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) error {
+// Get fetches a file from HyDFS and returns a status message
+func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) (string, error) {
 	// Always store files in tmp directory
 	tmpDir := "tmp"
 	if err := os.MkdirAll(tmpDir, 0755); err != nil {
-		return fmt.Errorf("failed to create tmp directory: %v", err)
+		return "", fmt.Errorf("failed to create tmp directory: %v", err)
 	}
 
 	// Use only the base filename, ignore any directory path provided
@@ -138,7 +140,7 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 	if len(replicas) == 0 {
-		return fmt.Errorf("no replicas available")
+		return "", fmt.Errorf("no replicas available")
 	}
 	log.Printf("[GET] Found %d replicas", len(replicas))
 
@@ -158,7 +160,7 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 
 	if fetchErr != nil || len(blocks) == 0 {
 		log.Printf("[GET] Failed to fetch file from any replica. Last error: %v, blocks: %d", fetchErr, len(blocks))
-		return fmt.Errorf("failed to fetch file from any replica")
+		return "", fmt.Errorf("failed to fetch file from any replica")
 	}
 
 	log.Printf("[GET] Total blocks before sorting: %d", len(blocks))
@@ -188,7 +190,7 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 	err := ioutil.WriteFile(actualPath, allData, 0644)
 	if err != nil {
 		log.Printf("[GET] Failed to write file: %v", err)
-		return fmt.Errorf("failed to write local file: %v", err)
+		return "", fmt.Errorf("failed to write local file: %v", err)
 	}
 
 	// Verify file was written
@@ -199,17 +201,19 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 	}
 
 	log.Printf("[GET] Completed: hydfs=%s, size=%d bytes", hydfsFilename, len(allData))
-	fmt.Printf("\n=== GET COMPLETED ===\n")
-	fmt.Printf("File: %s\n", hydfsFilename)
-	fmt.Printf("Size: %d bytes\n", len(allData))
-	fmt.Printf("Saved to: %s\n", actualPath)
-	fmt.Printf("=====================\n\n")
 
-	return nil
+	// Build message for client terminal
+	msg := "\n=== GET COMPLETED ===\n"
+	msg += fmt.Sprintf("File: %s\n", hydfsFilename)
+	msg += fmt.Sprintf("Size: %d bytes\n", len(allData))
+	msg += fmt.Sprintf("Saved to: %s\n", actualPath)
+	msg += "=====================\n"
+
+	return msg, nil
 }
 
-// Append appends data to a file in HyDFS
-func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) error {
+// Append appends data to a file in HyDFS and returns a status message
+func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) (string, error) {
 	log.Printf("[APPEND] Starting: local=%s, hydfs=%s, client=%d", localPath, hydfsFilename, clientID)
 
 	fileID := ring.HashFilename(hydfsFilename)
@@ -217,7 +221,7 @@ func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) e
 	// Get replicas
 	replicas := c.ring.GetSuccessors(fileID, ReplicationFactor)
 	if len(replicas) == 0 {
-		return fmt.Errorf("no replicas available")
+		return "", fmt.Errorf("no replicas available")
 	}
 
 	// Check if file exists
@@ -231,13 +235,13 @@ func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) e
 	}
 
 	if !fileExists {
-		return fmt.Errorf("file does not exist, use create first")
+		return "", fmt.Errorf("file does not exist, use create first")
 	}
 
 	// Read local file
 	data, err := ioutil.ReadFile(localPath)
 	if err != nil {
-		return fmt.Errorf("failed to read local file: %v", err)
+		return "", fmt.Errorf("failed to read local file: %v", err)
 	}
 
 	// Create append block
@@ -265,19 +269,21 @@ func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) e
 	}
 
 	if len(successReplicas) == 0 {
-		return fmt.Errorf("failed to replicate to any node")
+		return "", fmt.Errorf("failed to replicate to any node")
 	}
 
 	log.Printf("[APPEND] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
-	fmt.Printf("\n=== APPEND COMPLETED ===\n")
-	fmt.Printf("File: %s\n", hydfsFilename)
-	fmt.Printf("Replicated to VMs:\n")
-	for _, replica := range successReplicas {
-		fmt.Printf("  - %s\n", replica)
-	}
-	fmt.Printf("========================\n\n")
 
-	return nil
+	// Build message for client terminal
+	msg := "\n=== APPEND COMPLETED ===\n"
+	msg += fmt.Sprintf("File: %s\n", hydfsFilename)
+	msg += "Replicated to VMs:\n"
+	for _, replica := range successReplicas {
+		msg += fmt.Sprintf("  - %s\n", replica)
+	}
+	msg += "========================\n"
+
+	return msg, nil
 }
 
 // Merge merges all replicas of a file to ensure consistency
@@ -563,24 +569,24 @@ func (c *Coordinator) HandleFailure(failedNodeID uint64) {
 	}
 }
 
-// MultiAppend initiates appends from multiple VMs simultaneously
-func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles []string, clientIDs []uint64) error {
+// MultiAppend initiates appends from multiple VMs simultaneously and returns a status message
+func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles []string, clientIDs []uint64) (string, error) {
 	if len(vms) != len(localFiles) || len(vms) != len(clientIDs) {
-		return fmt.Errorf("mismatched number of VMs, files, and client IDs")
+		return "", fmt.Errorf("mismatched number of VMs, files, and client IDs")
 	}
 
 	log.Printf("[MULTIAPPEND] Starting concurrent appends: file=%s, vms=%d", hydfsFilename, len(vms))
 
-	// Print initiation message
-	fmt.Printf("\n=== MULTIAPPEND INITIATED ===\n")
-	fmt.Printf("File: %s\n", hydfsFilename)
-	fmt.Printf("Number of concurrent appends: %d\n", len(vms))
-	fmt.Printf("VMs:\n")
+	// Build initiation message
+	initiationMsg := "\n=== MULTIAPPEND INITIATED ===\n"
+	initiationMsg += fmt.Sprintf("File: %s\n", hydfsFilename)
+	initiationMsg += fmt.Sprintf("Number of concurrent appends: %d\n", len(vms))
+	initiationMsg += "VMs:\n"
 	for i, vm := range vms {
-		fmt.Printf("  %d. %s (local file: %s)\n", i+1, vm, localFiles[i])
+		initiationMsg += fmt.Sprintf("  %d. %s (local file: %s)\n", i+1, vm, localFiles[i])
 	}
-	fmt.Printf("Starting concurrent appends...\n")
-	fmt.Printf("=============================\n\n")
+	initiationMsg += "Starting concurrent appends...\n"
+	initiationMsg += "=============================\n"
 
 	// For simplicity, we'll just call Append sequentially from this coordinator
 	// In a real implementation, you'd use SSH or RPC to trigger appends on remote VMs
@@ -593,7 +599,8 @@ func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles
 			defer wg.Done()
 			// This is a simplified version - in real demo, you'd SSH to the VM
 			// For now, we'll just do local appends with different client IDs
-			errors[idx] = c.Append(localFiles[idx], hydfsFilename, clientIDs[idx])
+			_, err := c.Append(localFiles[idx], hydfsFilename, clientIDs[idx])
+			errors[idx] = err
 		}(i)
 	}
 
@@ -608,21 +615,26 @@ func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles
 	}
 
 	log.Printf("[MULTIAPPEND] Completed: %d/%d successful", successCount, len(vms))
-	fmt.Printf("\n=== ALL MULTIAPPENDS COMPLETED ===\n")
-	fmt.Printf("File: %s\n", hydfsFilename)
-	fmt.Printf("Total appends attempted: %d\n", len(vms))
-	fmt.Printf("Successful appends: %d\n", successCount)
-	fmt.Printf("Failed appends: %d\n", len(vms)-successCount)
-	if successCount == len(vms) {
-		fmt.Printf("Status: ✓ All appends successful\n")
-	} else if successCount > 0 {
-		fmt.Printf("Status: ⚠ Partial success\n")
-	} else {
-		fmt.Printf("Status: ✗ All appends failed\n")
-	}
-	fmt.Printf("==================================\n\n")
 
-	return nil
+	// Build completion message
+	completionMsg := "\n=== ALL MULTIAPPENDS COMPLETED ===\n"
+	completionMsg += fmt.Sprintf("File: %s\n", hydfsFilename)
+	completionMsg += fmt.Sprintf("Total appends attempted: %d\n", len(vms))
+	completionMsg += fmt.Sprintf("Successful appends: %d\n", successCount)
+	completionMsg += fmt.Sprintf("Failed appends: %d\n", len(vms)-successCount)
+	if successCount == len(vms) {
+		completionMsg += "Status: ✓ All appends successful\n"
+	} else if successCount > 0 {
+		completionMsg += "Status: ⚠ Partial success\n"
+	} else {
+		completionMsg += "Status: ✗ All appends failed\n"
+	}
+	completionMsg += "==================================\n"
+
+	// Combine initiation and completion messages
+	fullMsg := initiationMsg + "\n" + completionMsg
+
+	return fullMsg, nil
 }
 
 // IsRejoin checks if this is a rejoin by looking for version changes
