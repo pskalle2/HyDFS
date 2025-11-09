@@ -86,6 +86,11 @@ func NewHyDFSService(storage *StorageManager) *HyDFSService {
 
 // WriteBlock handles block write RPC
 func (h *HyDFSService) WriteBlock(args *WriteBlockArgs, reply *WriteBlockReply) error {
+    fmt.Printf("\n>>> REPLICA RECEIVED WRITE REQUEST <<<\n")
+    fmt.Printf("File: %s (FileID=%d)\n", args.Block.FileName, args.Block.FileID)
+    fmt.Printf("BlockID: %s, ClientID: %d, SeqNum: %d\n", args.Block.BlockID, args.Block.ClientID, args.Block.SeqNum)
+    fmt.Printf("Size: %d bytes\n", args.Block.Size)
+
     log.Printf("[RPC RECEIVED] WriteBlock: FileID=%d, BlockID=%s, ClientID=%d, SeqNum=%d",
         args.Block.FileID, args.Block.BlockID, args.Block.ClientID, args.Block.SeqNum)
 
@@ -94,16 +99,22 @@ func (h *HyDFSService) WriteBlock(args *WriteBlockArgs, reply *WriteBlockReply) 
         reply.Success = false
         reply.Error = err.Error()
         log.Printf("[RPC ERROR] WriteBlock failed: %v", err)
+        fmt.Printf(">>> REPLICA WRITE FAILED: %v <<<\n\n", err)
         return nil
     }
 
     reply.Success = true
     log.Printf("[RPC COMPLETED] WriteBlock: FileID=%d, BlockID=%s", args.Block.FileID, args.Block.BlockID)
+    fmt.Printf(">>> REPLICA WRITE COMPLETED <<<\n")
+    fmt.Printf("Successfully wrote block to disk\n\n")
     return nil
 }
 
 // ReadBlocks handles reading all blocks for a file
 func (h *HyDFSService) ReadBlocks(args *ReadBlocksArgs, reply *ReadBlocksReply) error {
+    fmt.Printf("\n>>> REPLICA RECEIVED GET REQUEST <<<\n")
+    fmt.Printf("FileID: %d\n", args.FileID)
+
     log.Printf("[RPC RECEIVED] ReadBlocks: FileID=%d", args.FileID)
 
     blocks, err := h.storage.GetFileBlocks(args.FileID)
@@ -111,17 +122,22 @@ func (h *HyDFSService) ReadBlocks(args *ReadBlocksArgs, reply *ReadBlocksReply) 
         reply.Success = false
         reply.Error = err.Error()
         log.Printf("[RPC ERROR] ReadBlocks failed: %v", err)
+        fmt.Printf(">>> REPLICA GET FAILED: %v <<<\n\n", err)
         return nil
     }
 
     // Convert to value slice
     reply.Blocks = make([]Block, len(blocks))
+    totalSize := int64(0)
     for i, block := range blocks {
         reply.Blocks[i] = *block
+        totalSize += block.Size
     }
     reply.Success = true
 
     log.Printf("[RPC COMPLETED] ReadBlocks: FileID=%d, BlockCount=%d", args.FileID, len(blocks))
+    fmt.Printf(">>> REPLICA GET COMPLETED <<<\n")
+    fmt.Printf("Blocks read: %d, Total size: %d bytes\n\n", len(blocks), totalSize)
     return nil
 }
 

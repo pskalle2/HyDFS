@@ -107,7 +107,13 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) e
 	}
 
 	log.Printf("[CREATE] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
-	fmt.Printf("File created successfully. Replicated to: %v\n", successReplicas)
+	fmt.Printf("\n=== CREATE COMPLETED ===\n")
+	fmt.Printf("File: %s\n", hydfsFilename)
+	fmt.Printf("Replicated to VMs:\n")
+	for _, replica := range successReplicas {
+		fmt.Printf("  - %s\n", replica)
+	}
+	fmt.Printf("========================\n\n")
 
 	return nil
 }
@@ -193,7 +199,11 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) erro
 	}
 
 	log.Printf("[GET] Completed: hydfs=%s, size=%d bytes", hydfsFilename, len(allData))
-	fmt.Printf("File fetched successfully: %d bytes written to %s\n", len(allData), actualPath)
+	fmt.Printf("\n=== GET COMPLETED ===\n")
+	fmt.Printf("File: %s\n", hydfsFilename)
+	fmt.Printf("Size: %d bytes\n", len(allData))
+	fmt.Printf("Saved to: %s\n", actualPath)
+	fmt.Printf("=====================\n\n")
 
 	return nil
 }
@@ -259,7 +269,13 @@ func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) e
 	}
 
 	log.Printf("[APPEND] Completed: hydfs=%s, replicas=%v", hydfsFilename, successReplicas)
-	fmt.Printf("Append completed successfully. Replicated to: %v\n", successReplicas)
+	fmt.Printf("\n=== APPEND COMPLETED ===\n")
+	fmt.Printf("File: %s\n", hydfsFilename)
+	fmt.Printf("Replicated to VMs:\n")
+	for _, replica := range successReplicas {
+		fmt.Printf("  - %s\n", replica)
+	}
+	fmt.Printf("========================\n\n")
 
 	return nil
 }
@@ -555,6 +571,17 @@ func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles
 
 	log.Printf("[MULTIAPPEND] Starting concurrent appends: file=%s, vms=%d", hydfsFilename, len(vms))
 
+	// Print initiation message
+	fmt.Printf("\n=== MULTIAPPEND INITIATED ===\n")
+	fmt.Printf("File: %s\n", hydfsFilename)
+	fmt.Printf("Number of concurrent appends: %d\n", len(vms))
+	fmt.Printf("VMs:\n")
+	for i, vm := range vms {
+		fmt.Printf("  %d. %s (local file: %s)\n", i+1, vm, localFiles[i])
+	}
+	fmt.Printf("Starting concurrent appends...\n")
+	fmt.Printf("=============================\n\n")
+
 	// For simplicity, we'll just call Append sequentially from this coordinator
 	// In a real implementation, you'd use SSH or RPC to trigger appends on remote VMs
 	var wg sync.WaitGroup
@@ -581,7 +608,19 @@ func (c *Coordinator) MultiAppend(hydfsFilename string, vms []string, localFiles
 	}
 
 	log.Printf("[MULTIAPPEND] Completed: %d/%d successful", successCount, len(vms))
-	fmt.Printf("Multi-append completed: %d/%d successful\n", successCount, len(vms))
+	fmt.Printf("\n=== ALL MULTIAPPENDS COMPLETED ===\n")
+	fmt.Printf("File: %s\n", hydfsFilename)
+	fmt.Printf("Total appends attempted: %d\n", len(vms))
+	fmt.Printf("Successful appends: %d\n", successCount)
+	fmt.Printf("Failed appends: %d\n", len(vms)-successCount)
+	if successCount == len(vms) {
+		fmt.Printf("Status: ✓ All appends successful\n")
+	} else if successCount > 0 {
+		fmt.Printf("Status: ⚠ Partial success\n")
+	} else {
+		fmt.Printf("Status: ✗ All appends failed\n")
+	}
+	fmt.Printf("==================================\n\n")
 
 	return nil
 }
