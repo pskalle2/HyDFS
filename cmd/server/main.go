@@ -232,7 +232,7 @@ func (s *Server) CLI(args Args, reply *string) error {
 	case "multiappend":
 		// Format: multiappend <HyDFSfilename> <VM1> <VM2> ... <VMj> <localfile1> <localfile2> ... <localfilej>
 		// Example: multiappend test.txt fa24-cs425-7801.cs.illinois.edu fa24-cs425-7802.cs.illinois.edu fileA.txt fileB.txt
-		if len(cmdFields) < 5 || (len(cmdFields)-1)%2 != 0 {
+		if len(cmdFields) < 5 || len(cmdFields)%2 != 0 {
 			*reply = "Usage: multiappend <HyDFSfilename> <VM1> <VM2> ... <VMj> <localfile1> <localfile2> ... <localfilej>\n" +
 				"Example: multiappend test.txt VM1 VM2 fileA.txt fileB.txt"
 			return nil
