@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -18,6 +19,7 @@ const (
 	CONNECTION_TIMEOUT = 1 * time.Second
 	CALL_TIMEOUT       = 1 * time.Second
 	SERVER_RPC_PORT    = 12345          // This is hardcoded in the server/main.go
+	CLIENT_RPC_PORT    = 12346          // Port for client to receive notifications
 	SERVER_BINARY_PATH = "./bin/server" // Matches the build script
 )
 
@@ -25,6 +27,31 @@ const (
 type Args struct {
 	Command string
 	Rate    float64
+}
+
+// ClientNotificationService handles incoming notifications from servers
+type ClientNotificationService struct {
+	mu sync.Mutex
+}
+
+type NotificationArgs struct {
+	Message string
+}
+
+type NotificationReply struct {
+	Success bool
+}
+
+// Notify handles notification RPC from server
+func (c *ClientNotificationService) Notify(args *NotificationArgs, reply *NotificationReply) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	// Print the notification message to the client terminal
+	fmt.Printf("\n%s\n> ", args.Message)
+
+	reply.Success = true
+	return nil
 }
 
 // RPC call function (unchanged from last time)
@@ -161,6 +188,26 @@ func handleRPC(line string, commandFields []string) {
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 
+	// Start RPC server for receiving notifications from replicas
+	notificationService := new(ClientNotificationService)
+	rpc.Register(notificationService)
+
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", CLIENT_RPC_PORT))
+	if err != nil {
+		log.Printf("Warning: Failed to start client notification listener: %v", err)
+	} else {
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					continue
+				}
+				go rpc.ServeConn(conn)
+			}
+		}()
+		log.Printf("Client notification service listening on port %d", CLIENT_RPC_PORT)
+	}
+
 	fmt.Println("Interactive Client Terminal")
 	fmt.Println("---------------------------")
 	fmt.Println("Available local commands: start, fail, exit/quit")
@@ -188,10 +235,8 @@ func main() {
 			handleFail()
 		case "exit", "quit":
 			fmt.Println("Exiting client...")
-			// We don't kill the server on exit, it's independent
 			os.Exit(0)
 		default:
-			// Treat all other commands as RPC calls
 			handleRPC(line, commandFields)
 		}
 
