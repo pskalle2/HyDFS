@@ -232,6 +232,10 @@ func (s *Server) CLI(args Args, reply *string) error {
 	case "multiappend":
 		// Format: multiappend <HyDFSfilename> <VM1> <VM2> ... <VMj> <localfile1> <localfile2> ... <localfilej>
 		// Example: multiappend test.txt fa24-cs425-7801.cs.illinois.edu fa24-cs425-7802.cs.illinois.edu fileA.txt fileB.txt
+
+		// Log the command fields for debugging
+		log.Printf("multiappend command received with %d fields: %v", len(cmdFields), cmdFields)
+
 		if len(cmdFields) < 5 || len(cmdFields)%2 != 0 {
 			*reply = "Usage: multiappend <HyDFSfilename> <VM1> <VM2> ... <VMj> <localfile1> <localfile2> ... <localfilej>\n" +
 				"Example: multiappend test.txt VM1 VM2 fileA.txt fileB.txt"
@@ -243,8 +247,12 @@ func (s *Server) CLI(args Args, reply *string) error {
 		remainingArgs := cmdFields[2:]
 		numPairs := len(remainingArgs) / 2
 
+		log.Printf("Parsed: hydfsFilename=%s, numPairs=%d, remainingArgs=%v", hydfsFilename, numPairs, remainingArgs)
+
 		vms := remainingArgs[:numPairs]
 		localFiles := remainingArgs[numPairs:]
+
+		log.Printf("VMs: %v, LocalFiles: %v", vms, localFiles)
 
 		// Create unique client IDs for each VM's append
 		clientIDs := make([]uint64, numPairs)
