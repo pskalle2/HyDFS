@@ -231,8 +231,6 @@ func (s *Server) CLI(args Args, reply *string) error {
 		}
 	case "multiappend":
 		// Format: multiappend <HyDFSfilename> <VM1> <VM2> ... <VMj> <localfile1> <localfile2> ... <localfilej>
-		// Example: multiappend test.txt fa24-cs425-7801.cs.illinois.edu fa24-cs425-7802.cs.illinois.edu fileA.txt fileB.txt
-
 		// Log the command fields for debugging
 		log.Printf("multiappend command received with %d fields: %v", len(cmdFields), cmdFields)
 
@@ -304,7 +302,7 @@ func (s *Server) leaveGroup() {
 				Type:       utils.Leave,
 				SenderInfo: s.Info,
 				TargetInfo: info,
-				InfoMap:    make(map[uint64]member.Info), // Empty map
+				InfoMap:    make(map[uint64]member.Info), 
 			}
 			utils.SendMessage(leaveMessage, info.Hostname, info.Port)
 		}
@@ -513,9 +511,7 @@ func (s *Server) joinGroup() { // the init join
 		_, err := utils.SendMessage(message, hostname, utils.DEFAULT_PORT)
 		if err != nil {
 			log.Printf("Failed to send probe message to %s:%d: %s", hostname, utils.DEFAULT_PORT, err.Error())
-		} // else {
-		// 	s.OutFlow.Add(size) // only count protocol message
-		// }
+		} 
 	}
 	// wait for probe ack
 	buffer := make([]byte, 4096)

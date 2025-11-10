@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"g78-mp3/internal/member"
 	"g78-mp3/internal/ring"
-	"io/ioutil"
 	"log"
 	"net"
 	"net/rpc"
@@ -14,7 +13,6 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
 	"github.com/google/uuid"
 )
 
@@ -32,7 +30,7 @@ type Coordinator struct {
 	myInfo      member.Info
 	myNodeID    uint64
 	clientCache map[uint64]map[uint64][]Block // FileID -> ClientID -> Blocks (for read-my-writes)
-	cacheLock   sync.RWMutex
+	// cacheLock   sync.RWMutex
 }
 
 // NewCoordinator creates a new coordinator
@@ -75,7 +73,7 @@ func (c *Coordinator) Create(localPath, hydfsFilename string, clientID uint64) (
 	}
 
 	// Read local file
-	data, err := ioutil.ReadFile(localPath)
+	data, err := os.ReadFile(localPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to read local file: %v", err)
 	}
@@ -189,7 +187,7 @@ func (c *Coordinator) Get(hydfsFilename, localPath string, clientID uint64) (str
 
 	// Write to local file in tmp directory
 	log.Printf("[GET] Writing %d bytes to %s", len(allData), actualPath)
-	err := ioutil.WriteFile(actualPath, allData, 0644)
+	err := os.WriteFile(actualPath, allData, 0644)
 	if err != nil {
 		log.Printf("[GET] Failed to write file: %v", err)
 		return "", fmt.Errorf("failed to write local file: %v", err)
@@ -241,7 +239,7 @@ func (c *Coordinator) Append(localPath, hydfsFilename string, clientID uint64) (
 	}
 
 	// Read local file
-	data, err := ioutil.ReadFile(localPath)
+	data, err := os.ReadFile(localPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to read local file: %v", err)
 	}
@@ -438,7 +436,7 @@ func (c *Coordinator) GetFromReplica(vmAddress string, hydfsFilename, localPath 
 	baseFilename := filepath.Base(localPath)
 	actualPath := filepath.Join(tmpDir, baseFilename)
 
-	err = ioutil.WriteFile(actualPath, allData, 0644)
+	err = os.WriteFile(actualPath, allData, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to write local file: %v", err)
 	}
@@ -468,7 +466,8 @@ func (c *Coordinator) ListStore() string {
 		return result
 	}
 
-	for i, file := range files {
+	for i := range files {
+    	file := &files[i]
 		log.Printf("[LISTSTORE] File[%d]: Name=%s, FileID=%d, Blocks=%d, Size=%d",
 			i, file.FileName, file.FileID, len(file.Blocks), file.TotalSize)
 		stored_file_info += fmt.Sprintf("  File: %s, FileID: %d, Blocks: %d, Size: %d bytes\n",
@@ -510,7 +509,8 @@ func (c *Coordinator) CleanupRejoin() error {
 func (c *Coordinator) CheckAndRebalance() {
 	files := c.storage.ListFiles()
 
-	for _, file := range files {
+	for i := range files {
+    	file := &files[i]
 		shouldStore := c.ring.ShouldStoreFile(file.FileID, c.myNodeID, ReplicationFactor)
 
 		if !shouldStore {
@@ -527,7 +527,8 @@ func (c *Coordinator) HandleFailure(failedNodeID uint64) {
 
 	files := c.storage.ListFiles()
 
-	for _, file := range files {
+	for i := range files {
+    	file := &files[i]
 		// Get current replicas (after failure)
 		currentReplicas := c.ring.GetSuccessors(file.FileID, ReplicationFactor)
 
@@ -551,7 +552,6 @@ func (c *Coordinator) HandleFailure(failedNodeID uint64) {
 		log.Printf("[RE-REPLICATION] Re-replicating file %s to new replicas", file.FileName)
 
 		// Send to all current replicas (they'll handle deduplication)
-		// But especially important for NEW replicas that joined the ring
 		for _, replica := range currentReplicas {
 			replicaID := member.HashInfo(replica)
 
@@ -691,7 +691,7 @@ func IsRejoin(basePath string) bool {
 		return false
 	}
 
-	files, err := ioutil.ReadDir(basePath)
+	files, err := os.ReadDir(basePath)
 	if err != nil {
 		return false
 	}

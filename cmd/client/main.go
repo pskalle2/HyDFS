@@ -95,13 +95,12 @@ func handleStart(commandFields []string) {
 	// 2. Get server args (e.g., -p 8788)
 	serverArgs := commandFields[1:]
 
-	// 3. Get log path (matches your build script's ~/server.log)
+	// 3. Get log path 
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		log.Printf("Error getting home dir: %v. Defaulting log to ./server.log", err)
 		homeDir = "." // Fallback
 	}
-	// Note: your script uses rm -f ~/server.log, so we'll just overwrite
 	logPath := filepath.Join(homeDir, "server.log")
 
 	// 4. Form the full nohup command to run in the background
@@ -135,7 +134,6 @@ func handleFail() {
 
 // handleRPC forwards the command to the running server
 func handleRPC(line string, commandFields []string) {
-	// --- Begin parsing logic (adapted from original client main) ---
 	args := Args{}
 	command := commandFields[0]
 
@@ -178,7 +176,6 @@ func handleRPC(line string, commandFields []string) {
 		args.Command = line
 		args.Rate = 0.0 // Default, not used by other commands
 	}
-	// --- End parsing logic ---
 
 	result := new(string)
 	CallWithTimeout(SERVER_RPC_PORT, args, result)

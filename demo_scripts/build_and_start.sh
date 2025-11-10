@@ -1,7 +1,5 @@
 #!/bin/bash
 #
-# This script builds and starts the server on all 10 VMs.
-# It assumes you have already cloned the 'g78-mp3' repo in your home dir.
 #
 # Usage: ./build_and_start.sh <username>
 # Example: ./build_and_start.sh netid
