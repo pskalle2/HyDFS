@@ -7,6 +7,7 @@ import (
 	"net/rpc"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -67,7 +68,8 @@ func waitForCommand() string {
 
 	for {
 		if data, err := os.ReadFile(controlFile); err == nil {
-			cmd := string(data)
+			cmd := strings.TrimSpace(string(data))
+			log.Printf("[PLOT_A] Received command: '%s'", cmd)
 			os.Remove(controlFile) // Clear the file
 			return cmd
 		}
@@ -77,11 +79,17 @@ func waitForCommand() string {
 
 func signalReady(status string) {
 	statusFile := "/tmp/plot_a_status.txt"
-	os.WriteFile(statusFile, []byte(status), 0644)
+	err := os.WriteFile(statusFile, []byte(status), 0644)
+	if err != nil {
+		log.Printf("[PLOT_A] ERROR: Failed to write status file: %v", err)
+	} else {
+		log.Printf("[PLOT_A] Signaled status: %s", status)
+	}
 }
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
+	log.SetOutput(os.Stdout) // Ensure logs go to stdout
 
 	if len(os.Args) != 4 {
 		fmt.Println("Usage: plot_a_overheads <file_size_bytes> <run_number> <csv_file>")
@@ -93,14 +101,19 @@ func main() {
 	csvFilePath := os.Args[3]
 
 	log.Printf("[PLOT_A] Starting measurement: fileSize=%d, run=%d", fileSize, runNumber)
+	log.Printf("[PLOT_A] Arguments: fileSize=%d, run=%d, csv=%s", fileSize, runNumber, csvFilePath)
 
 	// Signal we're ready for preload
+	log.Printf("[PLOT_A] About to signal READY_FOR_PRELOAD...")
 	signalReady("READY_FOR_PRELOAD")
+	log.Printf("[PLOT_A] Signaled READY_FOR_PRELOAD, now waiting for command...")
 
 	// Wait for preload completion signal
+	log.Printf("[PLOT_A] Waiting for PRELOAD_COMPLETE signal...")
 	cmd := waitForCommand()
+	log.Printf("[PLOT_A] Got command: '%s'", cmd)
 	if cmd != "PRELOAD_COMPLETE" {
-		log.Fatalf("Unexpected command: %s", cmd)
+		log.Fatalf("Unexpected command: '%s' (expected 'PRELOAD_COMPLETE')", cmd)
 	}
 
 	log.Printf("[PLOT_A] Files preloaded, starting measurement")

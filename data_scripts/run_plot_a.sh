@@ -60,6 +60,26 @@ if ! tmux has-session -t $SESSION_NAME 2>/dev/null; then
     echo ""
 fi
 
+# Build the plot_a_overheads binary on VM1
+echo "Building plot_a_overheads on VM1..."
+ssh $USERNAME@$VM1_HOST "cd ~/g78-mp3 && mkdir -p bin && go build -o bin/plot_a_overheads ./cmd/plot_a_overheads"
+
+if [ $? -ne 0 ]; then
+    echo "Error: Failed to build plot_a_overheads on VM1"
+    exit 1
+fi
+
+# Verify binary exists and is executable
+echo "Verifying binary..."
+ssh $USERNAME@$VM1_HOST "test -x ~/g78-mp3/bin/plot_a_overheads"
+if [ $? -ne 0 ]; then
+    echo "Error: Binary not found or not executable"
+    exit 1
+fi
+
+echo "✓ Binary built successfully"
+echo ""
+
 # Create results directory on VM1
 ssh $USERNAME@$VM1_HOST "cd ~/g78-mp3 && mkdir -p results"
 
@@ -101,19 +121,43 @@ for size_idx in "${!FILE_SIZES[@]}"; do
         
         echo "Step 1: Starting measurement program on VM1..."
         
-        # Start the Go program on VM1 in background
-        ssh $USERNAME@$VM1_HOST "cd ~/g78-mp3 && ./bin/plot_a_overheads $FILE_SIZE $run $CSV_FILE > /tmp/plot_a_log.txt 2>&1 &"
+        # Kill any existing plot_a_overheads processes
+        ssh $USERNAME@$VM1_HOST "pkill -9 -f plot_a_overheads 2>/dev/null || true"
+        sleep 1
         
-        sleep 2
+        # Clean up old status and control files first
+        ssh $USERNAME@$VM1_HOST "rm -f /tmp/plot_a_status.txt /tmp/plot_a_control.txt /tmp/plot_a_log.txt"
+        
+        # Start the Go program on VM1 in background using nohup
+        ssh $USERNAME@$VM1_HOST "cd ~/g78-mp3 && nohup ./bin/plot_a_overheads $FILE_SIZE $run $CSV_FILE > /tmp/plot_a_log.txt 2>&1 < /dev/null &"
+        
+        sleep 3
+        
+        # Verify the process started
+        PROC_COUNT=$(ssh $USERNAME@$VM1_HOST "pgrep -fc plot_a_overheads")
+        echo "  Process count: $PROC_COUNT"
         
         # Wait for READY_FOR_PRELOAD
         echo "Step 2: Waiting for measurement program to be ready..."
+        TIMEOUT=30
+        ELAPSED=0
         while true; do
             STATUS=$(ssh $USERNAME@$VM1_HOST "cat /tmp/plot_a_status.txt 2>/dev/null")
             if [ "$STATUS" = "READY_FOR_PRELOAD" ]; then
                 break
             fi
-            sleep 0.5
+            
+            ELAPSED=$((ELAPSED + 1))
+            if [ $ELAPSED -ge $TIMEOUT ]; then
+                echo "ERROR: Timeout waiting for READY_FOR_PRELOAD"
+                echo "Checking log file:"
+                ssh $USERNAME@$VM1_HOST "cat /tmp/plot_a_log.txt 2>/dev/null || echo 'No log file found'"
+                echo "Checking if process is running:"
+                ssh $USERNAME@$VM1_HOST "pgrep -f plot_a_overheads"
+                exit 1
+            fi
+            
+            sleep 1
         done
         
         echo "Step 3: Preloading 100 files of size $FILE_SIZE bytes..."
@@ -140,14 +184,37 @@ for size_idx in "${!FILE_SIZES[@]}"; do
         # Signal preload complete
         ssh $USERNAME@$VM1_HOST "echo 'PRELOAD_COMPLETE' > /tmp/plot_a_control.txt"
         
+        echo "  Signaled PRELOAD_COMPLETE"
+        
         # Wait for READY_FOR_FAILURE
         echo "Step 4: Waiting for baseline measurement..."
+        TIMEOUT=30
+        ELAPSED=0
         while true; do
             STATUS=$(ssh $USERNAME@$VM1_HOST "cat /tmp/plot_a_status.txt 2>/dev/null")
             if [ "$STATUS" = "READY_FOR_FAILURE" ]; then
                 break
             fi
-            sleep 0.5
+            
+            ELAPSED=$((ELAPSED + 1))
+            if [ $ELAPSED -ge $TIMEOUT ]; then
+                echo "ERROR: Timeout waiting for READY_FOR_FAILURE"
+                echo "Current status: $STATUS"
+                echo "Control file:"
+                ssh $USERNAME@$VM1_HOST "cat /tmp/plot_a_control.txt 2>/dev/null || echo 'No control file'"
+                echo "Log file:"
+                ssh $USERNAME@$VM1_HOST "tail -20 /tmp/plot_a_log.txt 2>/dev/null || echo 'No log file'"
+                echo "Process status:"
+                ssh $USERNAME@$VM1_HOST "pgrep -fa plot_a_overheads || echo 'Process not running'"
+                exit 1
+            fi
+            
+            # Show progress every 5 seconds
+            if [ $((ELAPSED % 5)) -eq 0 ]; then
+                echo "  Still waiting... (${ELAPSED}s, status: $STATUS)"
+            fi
+            
+            sleep 1
         done
         
         echo "Step 5: Failing VM$FAIL_VM (pane $FAIL_PANE)..."
