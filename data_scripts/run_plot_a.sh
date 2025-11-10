@@ -33,8 +33,31 @@ echo ""
 # Check if tmux session exists
 if ! tmux has-session -t $SESSION_NAME 2>/dev/null; then
     echo "Error: Tmux session '$SESSION_NAME' not found"
-    echo "Please run ./interactive_dashboard.sh first"
-    exit 1
+    echo ""
+    echo "Starting interactive dashboard..."
+    echo ""
+    
+    # Check if the dashboard script exists
+    if [ ! -f "./demo_scripts/interactive_dashboard.sh" ]; then
+        echo "Error: demo_scripts/interactive_dashboard.sh not found"
+        exit 1
+    fi
+    
+    # Start the dashboard in detached mode
+    ./demo_scripts/interactive_dashboard.sh $USERNAME --detached
+    
+    echo "Waiting for dashboard to initialize (15 seconds)..."
+    sleep 15
+    
+    # Check again if session exists
+    if ! tmux has-session -t $SESSION_NAME 2>/dev/null; then
+        echo "Error: Failed to start tmux session"
+        echo "Please run './demo_scripts/interactive_dashboard.sh $USERNAME' manually"
+        exit 1
+    fi
+    
+    echo "✓ Dashboard started successfully"
+    echo ""
 fi
 
 # Create results directory on VM1

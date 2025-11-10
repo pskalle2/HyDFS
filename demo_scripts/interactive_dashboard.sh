@@ -71,8 +71,15 @@ echo "  - Zoom pane: Ctrl+b then z"
 echo "  - Detach: Ctrl+b then d"
 echo "  - Reattach: tmux attach -t $SESSION_NAME"
 echo ""
-echo "Attaching to session in 2 seconds..."
-sleep 2
 
-tmux select-pane -t 0
-tmux attach-session -t $SESSION_NAME
+# Check if we should auto-attach or stay detached
+if [ "$2" != "--detached" ]; then
+    echo "Attaching to session in 2 seconds..."
+    sleep 2
+    
+    tmux select-pane -t 0
+    tmux attach-session -t $SESSION_NAME
+else
+    echo "Session created in detached mode."
+    echo "To attach later: tmux attach -t $SESSION_NAME"
+fi

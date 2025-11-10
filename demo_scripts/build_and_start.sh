@@ -51,6 +51,12 @@ REMOTE_CMD="
   echo 'Building client...';
   go build -o bin/client ./cmd/client || exit 1;
 
+  echo 'Building plot measurement tools...';
+  go build -o bin/plot_a_overheads ./cmd/plot_a_overheads 2>/dev/null || true;
+  go build -o bin/plot_b_rebalancing ./cmd/plot_b_rebalancing 2>/dev/null || true;
+  go build -o bin/plot_c_merge ./cmd/plot_c_merge 2>/dev/null || true;
+  go build -o bin/plot_d_submerge ./cmd/plot_d_submerge 2>/dev/null || true;
+
   echo 'Stopping any existing server...';
   pkill -9 server 2>/dev/null || true;
   sleep 1;
