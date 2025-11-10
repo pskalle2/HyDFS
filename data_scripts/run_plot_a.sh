@@ -1,0 +1,202 @@
+#!/bin/bash
+# Fully automated Plot A measurement script
+# Runs locally and controls VMs via tmux
+
+SESSION_NAME="interactive_dashboard"
+USERNAME=$1
+
+if [ -z "$USERNAME" ]; then
+    echo "Usage: $0 <username>"
+    exit 1
+fi
+
+# Configuration
+FILE_SIZES=(10240 51200 102400 512000 1048576)
+FILE_SIZE_NAMES=("10KB" "50KB" "100KB" "500KB" "1MB")
+NUM_RUNS=5
+VM1_HOST="fa25-cs425-7801.cs.illinois.edu"
+CSV_FILE="results/plot_a_rereplicate_overhead.csv"
+
+# VMs to potentially fail (VM 2-10, not VM1)
+FAIL_VMS=(2 3 4 5 6 7 8 9 10)
+
+echo "========================================"
+echo "  Automated Plot A Measurement"
+echo "========================================"
+echo ""
+echo "Configuration:"
+echo "  File sizes: ${FILE_SIZE_NAMES[@]}"
+echo "  Runs per size: $NUM_RUNS"
+echo "  Total tests: $((${#FILE_SIZES[@]} * NUM_RUNS))"
+echo ""
+
+# Check if tmux session exists
+if ! tmux has-session -t $SESSION_NAME 2>/dev/null; then
+    echo "Error: Tmux session '$SESSION_NAME' not found"
+    echo "Please run ./interactive_dashboard.sh first"
+    exit 1
+fi
+
+# Create results directory on VM1
+ssh $USERNAME@$VM1_HOST "cd ~/g78-mp3 && mkdir -p results"
+
+# Remove old CSV
+ssh $USERNAME@$VM1_HOST "cd ~/g78-mp3 && rm -f $CSV_FILE"
+
+# Remove old control files
+ssh $USERNAME@$VM1_HOST "rm -f /tmp/plot_a_*.txt"
+
+TOTAL_TESTS=$((${#FILE_SIZES[@]} * NUM_RUNS))
+CURRENT_TEST=0
+
+# Loop through file sizes
+for size_idx in "${!FILE_SIZES[@]}"; do
+    FILE_SIZE=${FILE_SIZES[$size_idx]}
+    SIZE_NAME=${FILE_SIZE_NAMES[$size_idx]}
+    
+    echo ""
+    echo "=========================================="
+    echo "  File Size: $SIZE_NAME ($FILE_SIZE bytes)"
+    echo "=========================================="
+    echo ""
+    
+    # Run 5 times for this size
+    for run in $(seq 1 $NUM_RUNS); do
+        CURRENT_TEST=$((CURRENT_TEST + 1))
+        
+        echo ""
+        echo "-------------------------------------------"
+        echo "  Run $run/$NUM_RUNS for $SIZE_NAME"
+        echo "  Overall: $CURRENT_TEST/$TOTAL_TESTS"
+        echo "-------------------------------------------"
+        echo ""
+        
+        # Pick a random VM to fail (not VM1)
+        FAIL_VM_IDX=$((RANDOM % ${#FAIL_VMS[@]}))
+        FAIL_VM=${FAIL_VMS[$FAIL_VM_IDX]}
+        FAIL_PANE=$((FAIL_VM - 1))
+        
+        echo "Step 1: Starting measurement program on VM1..."
+        
+        # Start the Go program on VM1 in background
+        ssh $USERNAME@$VM1_HOST "cd ~/g78-mp3 && ./bin/plot_a_overheads $FILE_SIZE $run $CSV_FILE > /tmp/plot_a_log.txt 2>&1 &"
+        
+        sleep 2
+        
+        # Wait for READY_FOR_PRELOAD
+        echo "Step 2: Waiting for measurement program to be ready..."
+        while true; do
+            STATUS=$(ssh $USERNAME@$VM1_HOST "cat /tmp/plot_a_status.txt 2>/dev/null")
+            if [ "$STATUS" = "READY_FOR_PRELOAD" ]; then
+                break
+            fi
+            sleep 0.5
+        done
+        
+        echo "Step 3: Preloading 100 files of size $FILE_SIZE bytes..."
+        
+        # Preload files via VM1 tmux pane
+        for i in $(seq 1 100); do
+            HYDFS_NAME="test_${FILE_SIZE}_${run}_${i}"
+            CMD="create $i $HYDFS_NAME"
+            
+            # Send to VM1's pane (pane 0)
+            tmux send-keys -t "${SESSION_NAME}:0.0" "$CMD" C-m
+            
+            # Show progress
+            if [ $((i % 10)) -eq 0 ]; then
+                echo "  Preloaded $i/100 files"
+            fi
+            
+            sleep 0.1
+        done
+        
+        echo "  ✓ Preloaded 100 files"
+        sleep 3  # Wait for background writes
+        
+        # Signal preload complete
+        ssh $USERNAME@$VM1_HOST "echo 'PRELOAD_COMPLETE' > /tmp/plot_a_control.txt"
+        
+        # Wait for READY_FOR_FAILURE
+        echo "Step 4: Waiting for baseline measurement..."
+        while true; do
+            STATUS=$(ssh $USERNAME@$VM1_HOST "cat /tmp/plot_a_status.txt 2>/dev/null")
+            if [ "$STATUS" = "READY_FOR_FAILURE" ]; then
+                break
+            fi
+            sleep 0.5
+        done
+        
+        echo "Step 5: Failing VM$FAIL_VM (pane $FAIL_PANE)..."
+        
+        # Fail the selected VM
+        tmux send-keys -t "${SESSION_NAME}:0.${FAIL_PANE}" "fail" C-m
+        
+        sleep 2
+        
+        # Signal failure complete
+        ssh $USERNAME@$VM1_HOST "echo 'FAILURE_COMPLETE' > /tmp/plot_a_control.txt"
+        
+        echo "Step 6: Waiting for re-replication measurement (20 seconds)..."
+        
+        # Wait for MEASUREMENT_COMPLETE
+        while true; do
+            STATUS=$(ssh $USERNAME@$VM1_HOST "cat /tmp/plot_a_status.txt 2>/dev/null")
+            if [ "$STATUS" = "MEASUREMENT_COMPLETE" ]; then
+                break
+            fi
+            sleep 1
+        done
+        
+        echo "  ✓ Measurement complete"
+        
+        # Cleanup for next test (if not last)
+        if [ $CURRENT_TEST -lt $TOTAL_TESTS ]; then
+            echo "Step 7: Restarting all VMs..."
+            
+            # Restart all VMs
+            for vm_pane in {0..9}; do
+                tmux send-keys -t "${SESSION_NAME}:0.${vm_pane}" "fail" C-m
+                sleep 0.2
+                tmux send-keys -t "${SESSION_NAME}:0.${vm_pane}" "start" C-m
+                sleep 0.2
+            done
+            
+            echo "  Waiting for nodes to rejoin (10 seconds)..."
+            sleep 10
+            
+            # Verify membership
+            echo "  Verifying membership..."
+            tmux send-keys -t "${SESSION_NAME}:0.0" "list_mem_ids" C-m
+            sleep 2
+            
+            echo "  ✓ All VMs restarted"
+            
+            # Clean up control files
+            ssh $USERNAME@$VM1_HOST "rm -f /tmp/plot_a_*.txt"
+        fi
+        
+        echo ""
+        echo "✓ Test $CURRENT_TEST/$TOTAL_TESTS complete"
+    done
+done
+
+echo ""
+echo "========================================"
+echo "  All Tests Complete!"
+echo "========================================"
+echo ""
+
+# Download CSV from VM1
+echo "Downloading results..."
+scp $USERNAME@$VM1_HOST:~/g78-mp3/$CSV_FILE ./results/
+
+echo ""
+echo "Results saved to: ./results/plot_a_rereplicate_overhead.csv"
+echo ""
+
+# Display results
+if [ -f "./results/plot_a_rereplicate_overhead.csv" ]; then
+    echo "Summary:"
+    cat ./results/plot_a_rereplicate_overhead.csv
+fi
