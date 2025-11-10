@@ -160,12 +160,30 @@ for size_idx in "${!FILE_SIZES[@]}"; do
             sleep 1
         done
         
-        echo "Step 3: Preloading 100 files of size $FILE_SIZE bytes..."
+        echo "Step 3: Creating test files of size $FILE_SIZE bytes on VM1..."
+        
+        # Create 100 test files on VM1 in tmp directory
+        ssh $USERNAME@$VM1_HOST "mkdir -p ~/g78-mp3/tmp"
+        for i in $(seq 1 100); do
+            TEST_FILE="tmp/test_${FILE_SIZE}_${run}_${i}.dat"
+            # Create a file of exact size filled with random data
+            ssh $USERNAME@$VM1_HOST "head -c $FILE_SIZE /dev/urandom > ~/g78-mp3/$TEST_FILE"
+            
+            # Show progress
+            if [ $((i % 20)) -eq 0 ]; then
+                echo "  Created $i/100 test files"
+            fi
+        done
+        
+        echo "  ✓ Created 100 test files"
+        echo ""
+        echo "Step 4: Preloading files into HyDFS..."
         
         # Preload files via VM1 tmux pane
         for i in $(seq 1 100); do
+            TEST_FILE="tmp/test_${FILE_SIZE}_${run}_${i}.dat"
             HYDFS_NAME="test_${FILE_SIZE}_${run}_${i}"
-            CMD="create $i $HYDFS_NAME"
+            CMD="create $TEST_FILE $HYDFS_NAME"
             
             # Send to VM1's pane (pane 0)
             tmux send-keys -t "${SESSION_NAME}:0.0" "$CMD" C-m
@@ -187,7 +205,7 @@ for size_idx in "${!FILE_SIZES[@]}"; do
         echo "  Signaled PRELOAD_COMPLETE"
         
         # Wait for READY_FOR_FAILURE
-        echo "Step 4: Waiting for baseline measurement..."
+        echo "Step 5: Waiting for baseline measurement..."
         TIMEOUT=30
         ELAPSED=0
         while true; do
@@ -217,7 +235,7 @@ for size_idx in "${!FILE_SIZES[@]}"; do
             sleep 1
         done
         
-        echo "Step 5: Failing VM$FAIL_VM (pane $FAIL_PANE)..."
+        echo "Step 6: Failing VM$FAIL_VM (pane $FAIL_PANE)..."
         
         # Fail the selected VM
         tmux send-keys -t "${SESSION_NAME}:0.${FAIL_PANE}" "fail" C-m
@@ -227,7 +245,7 @@ for size_idx in "${!FILE_SIZES[@]}"; do
         # Signal failure complete
         ssh $USERNAME@$VM1_HOST "echo 'FAILURE_COMPLETE' > /tmp/plot_a_control.txt"
         
-        echo "Step 6: Waiting for re-replication measurement (20 seconds)..."
+        echo "Step 7: Waiting for re-replication measurement (20 seconds)..."
         
         # Wait for MEASUREMENT_COMPLETE
         while true; do
@@ -242,7 +260,12 @@ for size_idx in "${!FILE_SIZES[@]}"; do
         
         # Cleanup for next test (if not last)
         if [ $CURRENT_TEST -lt $TOTAL_TESTS ]; then
-            echo "Step 7: Restarting all VMs..."
+            echo "Step 8: Cleaning up test files..."
+            
+            # Remove test files from VM1
+            ssh $USERNAME@$VM1_HOST "rm -f ~/g78-mp3/tmp/test_${FILE_SIZE}_${run}_*.dat"
+            
+            echo "Step 9: Restarting all VMs..."
             
             # Restart all VMs
             for vm_pane in {0..9}; do
